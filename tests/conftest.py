@@ -54,7 +54,12 @@ from wellness_api.main import create_app  # noqa: E402
 from wellness_api.modules.communications.tasks import procrastinate_app  # noqa: E402
 from wellness_api.modules.identity.models import User  # noqa: E402
 from wellness_api.modules.identity.service import hash_password  # noqa: E402
-from wellness_api.shared.db import dispose_engine, get_db, get_engine  # noqa: E402
+from wellness_api.shared.db import (  # noqa: E402
+    dispose_engine,
+    get_db,
+    get_engine,
+    run_after_commit_callbacks,
+)
 
 
 @pytest.fixture(scope="session")
@@ -93,6 +98,8 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
         except Exception:
             await db_session.rollback()
             raise
+        else:
+            await run_after_commit_callbacks(db_session)
 
     application.dependency_overrides[get_db] = override_db
     transport = ASGITransport(app=application)

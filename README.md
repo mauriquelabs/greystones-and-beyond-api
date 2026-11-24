@@ -6,6 +6,12 @@ Phase 1 covers slices B0–B3: identity, events and registrations, the directory
 
 Timestamps are stored in UTC. Clients render them in Europe/Dublin. Money is integer cents.
 
+Phase 1 registration behaviour to be aware of:
+
+- `members_offer` events are labelled for members but registration does not verify an active membership yet.
+- `paid_ticket` registrations stay `pending_payment` and count toward capacity until a later payments slice confirms or cancels them (no expiry in this slice).
+- Confirmation and enquiry emails are deferred only after the request transaction commits, so a rolled-back write cannot enqueue mail.
+
 ## Local setup
 
 ```bash

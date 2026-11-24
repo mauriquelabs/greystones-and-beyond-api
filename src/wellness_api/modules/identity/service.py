@@ -12,10 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wellness_api.config import get_settings
 from wellness_api.modules.identity.models import User
 from wellness_api.modules.identity.schemas import MarketingContact, UserRead
+from wellness_api.shared.emails import normalize_email
 from wellness_api.shared.errors import NotFoundError, UnauthorizedError
 
 _hasher = PasswordHash.recommended()
 _ALGORITHM = "HS256"
+# Used so missing users still pay the Argon2 verify cost (reduces timing leaks).
+_DUMMY_PASSWORD_HASH = _hasher.hash("timing-dummy-password-not-a-real-user")
 
 
 def hash_password(password: str) -> str:
@@ -24,10 +27,6 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, password_hash: str) -> bool:
     return _hasher.verify(password, password_hash)
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 async def get_user(db: AsyncSession, user_id: UUID) -> User:
@@ -43,9 +42,13 @@ async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
 
 async def authenticate(db: AsyncSession, email: str, password: str) -> User:
     user = await get_user_by_email(db, email)
-    if user is None or user.password_hash is None:
-        raise UnauthorizedError("Invalid email or password")
-    if not verify_password(password, user.password_hash):
+    password_hash = (
+        user.password_hash
+        if user is not None and user.password_hash is not None
+        else _DUMMY_PASSWORD_HASH
+    )
+    valid = verify_password(password, password_hash)
+    if user is None or user.password_hash is None or not valid:
         raise UnauthorizedError("Invalid email or password")
     return user
 

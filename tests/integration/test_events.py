@@ -241,3 +241,63 @@ async def test_concurrent_event_capacity(committed_client: AsyncClient) -> None:
         register("second@example.com"),
     )
     assert sorted(statuses) == [201, 409]
+
+
+async def test_idempotency_key_is_global_across_events(committed_client: AsyncClient) -> None:
+    from wellness_api.modules.identity.service import upsert_operator
+    from wellness_api.shared.db import get_sessionmaker
+
+    async with get_sessionmaker()() as session:
+        await upsert_operator(
+            session,
+            email="idem@example.com",
+            password="operator-password",
+            name="Idem",
+        )
+        await session.commit()
+
+    headers = await login(committed_client, "idem@example.com", "operator-password")
+    first = await _event(committed_client, headers, title="First Cove")
+    second = await _event(committed_client, headers, title="Second Cove")
+    await committed_client.post(f"/v1/admin/events/{first['id']}/publish", headers=headers)
+    await committed_client.post(f"/v1/admin/events/{second['id']}/publish", headers=headers)
+
+    shared_key = str(uuid4())
+
+    async def register(event_id: object, email: str) -> int:
+        response = await committed_client.post(
+            f"/v1/events/{event_id}/registrations",
+            headers={"Idempotency-Key": shared_key},
+            json={"email": email, "name": email},
+        )
+        return response.status_code
+
+    statuses = await asyncio.gather(
+        register(first["id"], "alpha@example.com"),
+        register(second["id"], "beta@example.com"),
+    )
+    assert sorted(statuses) == [201, 409]
+
+
+async def test_registration_email_is_normalized(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Normalize Shore")
+    await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+
+    created = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "  Guest@Example.com ", "name": "Guest"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["email"] == "guest@example.com"
+
+    duplicate = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert duplicate.status_code == 409

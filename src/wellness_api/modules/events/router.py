@@ -44,7 +44,17 @@ async def get_event(
     return DataResponse(data=await service.get_published_event_by_slug(db, slug))
 
 
-@router.post("/events/{event_id}/registrations", status_code=201)
+@router.post(
+    "/events/{event_id}/registrations",
+    status_code=201,
+    summary="Register for an event",
+    description=(
+        "Requires an Idempotency-Key UUID header. "
+        "members_offer events do not check membership in Phase 1. "
+        "paid_ticket registrations are stored as pending_payment and hold capacity "
+        "until a later payments slice confirms or cancels them."
+    ),
+)
 async def register(
     event_id: UUID,
     payload: RegistrationCreate,

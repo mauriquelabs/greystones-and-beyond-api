@@ -17,6 +17,13 @@ async def test_login_and_me(client: AsyncClient, db_session: AsyncSession) -> No
     assert me.json()["data"]["email"] == "operator@example.com"
     assert "password_hash" not in me.json()["data"]
 
+    missing = await client.post(
+        "/v1/auth/login",
+        json={"email": "missing@example.com", "password": "correct-horse"},
+    )
+    assert missing.status_code == 401
+    assert missing.json()["error"]["code"] == "UNAUTHORIZED"
+
 
 async def test_admin_requires_operator(client: AsyncClient, db_session: AsyncSession) -> None:
     anonymous = await client.get("/v1/admin/events")

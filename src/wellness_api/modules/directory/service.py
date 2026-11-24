@@ -20,6 +20,7 @@ from wellness_api.modules.directory.schemas import (
     ListingUpdate,
 )
 from wellness_api.modules.identity import service as identity_service
+from wellness_api.shared.emails import normalize_email
 from wellness_api.shared.errors import NotFoundError, ValidationDomainError
 from wellness_api.shared.pagination import (
     PageMeta,
@@ -180,7 +181,7 @@ async def create_listing(db: AsyncSession, payload: ListingCreate) -> ListingRea
         source=payload.name,
     )
     if data.get("email"):
-        data["email"] = str(data["email"]).lower()
+        data["email"] = normalize_email(str(data["email"]))
     listing = Listing(**data, status="draft")
     listing.categories = categories
     db.add(listing)
@@ -312,7 +313,7 @@ async def update_listing(db: AsyncSession, listing_id: UUID, payload: ListingUpd
             ignore_id=listing.id,
         )
     if changes.get("email"):
-        changes["email"] = str(changes["email"]).lower()
+        changes["email"] = normalize_email(str(changes["email"]))
     if changes.get("status") == "published" and listing.published_at is None:
         listing.published_at = datetime.now(UTC)
     for key, value in changes.items():

@@ -170,3 +170,14 @@ async def login(client: AsyncClient, email: str, password: str) -> dict[str, str
     assert response.status_code == 200, response.text
     token = response.json()["data"]["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+async def operator_headers(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    *,
+    email: str = "ops@example.com",
+    password: str = "operator-password",
+) -> dict[str, str]:
+    await add_user(db_session, email=email, password=password, roles=["operator"])
+    return await login(client, email, password)

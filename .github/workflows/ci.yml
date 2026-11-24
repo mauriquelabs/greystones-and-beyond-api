@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: wellness
+          POSTGRES_PASSWORD: wellness
+          POSTGRES_DB: wellness
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wellness -d wellness"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://wellness:wellness@localhost:5432/wellness
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci
+      ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-groups --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy src
+      - run: uv run python scripts/export_openapi.py
+      - run: git diff --exit-code docs/openapi.yaml
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -v

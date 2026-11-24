@@ -37,4 +37,4 @@ jobs:
       - run: uv run python scripts/export_openapi.py
       - run: git diff --exit-code docs/openapi.yaml
       - run: uv run alembic upgrade head
-      - run: uv run pytest -v
+      - run: uv run pytest -v --cov=wellness_api --cov-report=term-missing

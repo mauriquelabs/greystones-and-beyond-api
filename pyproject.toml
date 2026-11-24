@@ -27,6 +27,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "ruff>=0.8",
+    "pytest-cov>=7.1.0",
 ]
 
 [build-system]
@@ -69,6 +70,16 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = false
+concurrency = ["greenlet", "thread"]
+source = ["wellness_api"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = false
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

@@ -1,0 +1,4318 @@
+openapi: 3.1.0
+info:
+  title: Greystones & Beyond API
+  version: 0.1.0
+paths:
+  /v1/health:
+    get:
+      summary: Health
+      operationId: health_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health V1 Health Get
+  /v1/auth/login:
+    post:
+      tags:
+      - identity
+      summary: Login
+      operationId: login_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_TokenData_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/me:
+    get:
+      tags:
+      - identity
+      summary: Me
+      operationId: me_v1_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_UserRead_'
+      security:
+      - HTTPBearer: []
+  /v1/events:
+    get:
+      tags:
+      - events
+      summary: List Events
+      operationId: list_events_v1_events_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: To
+      - name: membership_offer
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Membership Offer
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/events/{slug}:
+    get:
+      tags:
+      - events
+      summary: Get Event
+      operationId: get_event_v1_events__slug__get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slug
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/events/{event_id}/registrations:
+    post:
+      tags:
+      - events
+      summary: Register
+      operationId: register_v1_events__event_id__registrations_post
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/categories:
+    get:
+      tags:
+      - directory
+      summary: List Categories
+      operationId: list_categories_v1_categories_get
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - practice
+            - business
+            - both
+            type: string
+          - type: 'null'
+          title: Kind
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_CategoryRead__'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/listings:
+    get:
+      tags:
+      - directory
+      summary: List Listings
+      operationId: list_listings_v1_listings_get
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - practitioner
+            - business
+            type: string
+          - type: 'null'
+          title: Kind
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - name: featured
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Featured
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/listings/{slug}:
+    get:
+      tags:
+      - directory
+      summary: Get Listing
+      operationId: get_listing_v1_listings__slug__get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slug
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/plans:
+    get:
+      tags:
+      - memberships
+      summary: List Plans
+      operationId: list_plans_v1_plans_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_PlanRead__'
+  /v1/articles:
+    get:
+      tags:
+      - content
+      summary: List Articles
+      operationId: list_articles_v1_articles_get
+      parameters:
+      - name: tag
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tag
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/articles/{slug}:
+    get:
+      tags:
+      - content
+      summary: Get Article
+      operationId: get_article_v1_articles__slug__get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slug
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/partners:
+    get:
+      tags:
+      - content
+      summary: List Partners
+      operationId: list_partners_v1_partners_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_PartnerRead__'
+  /v1/newsletter:
+    post:
+      tags:
+      - communications
+      summary: Subscribe
+      operationId: subscribe_v1_newsletter_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewsletterRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_Subscribed_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/enquiries:
+    post:
+      tags:
+      - communications
+      summary: Create Enquiry
+      operationId: create_enquiry_v1_enquiries_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnquiryCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EnquiryCreated_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/venues:
+    get:
+      tags:
+      - admin
+      summary: List Venues
+      operationId: list_venues_v1_admin_venues_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_VenueRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Venue
+      operationId: create_venue_v1_admin_venues_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_VenueRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/venues/{venue_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Venue
+      operationId: get_venue_v1_admin_venues__venue_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: venue_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Venue Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_VenueRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Venue
+      operationId: update_venue_v1_admin_venues__venue_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: venue_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Venue Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_VenueRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Venue
+      operationId: delete_venue_v1_admin_venues__venue_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: venue_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Venue Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/events:
+    get:
+      tags:
+      - admin
+      summary: List Events
+      operationId: list_events_v1_admin_events_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Event
+      operationId: create_event_v1_admin_events_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/events/{event_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Event
+      operationId: get_event_v1_admin_events__event_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Event
+      operationId: update_event_v1_admin_events__event_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Event
+      operationId: delete_event_v1_admin_events__event_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/events/{event_id}/publish:
+    post:
+      tags:
+      - admin
+      summary: Publish Event
+      operationId: publish_event_v1_admin_events__event_id__publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/events/{event_id}/unpublish:
+    post:
+      tags:
+      - admin
+      summary: Unpublish Event
+      operationId: unpublish_event_v1_admin_events__event_id__unpublish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EventRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/events/{event_id}/registrations:
+    get:
+      tags:
+      - admin
+      summary: List Registrations
+      operationId: list_registrations_v1_admin_events__event_id__registrations_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_RegistrationRead__'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/ticket-types:
+    get:
+      tags:
+      - admin
+      summary: List Tickets
+      operationId: list_tickets_v1_admin_ticket_types_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: event_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_TicketTypeRead__'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Ticket
+      operationId: create_ticket_v1_admin_ticket_types_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketTypeCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_TicketTypeRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/ticket-types/{ticket_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Ticket
+      operationId: get_ticket_v1_admin_ticket_types__ticket_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Ticket Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_TicketTypeRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Ticket
+      operationId: update_ticket_v1_admin_ticket_types__ticket_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Ticket Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketTypeUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_TicketTypeRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Ticket
+      operationId: delete_ticket_v1_admin_ticket_types__ticket_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Ticket Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/categories:
+    get:
+      tags:
+      - admin
+      summary: List Categories
+      operationId: list_categories_v1_admin_categories_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - practice
+            - business
+            - both
+            type: string
+          - type: 'null'
+          title: Kind
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_CategoryRead__'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Category
+      operationId: create_category_v1_admin_categories_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_CategoryRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/categories/{category_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Category
+      operationId: get_category_v1_admin_categories__category_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: category_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Category Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_CategoryRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Category
+      operationId: update_category_v1_admin_categories__category_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: category_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Category Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_CategoryRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Category
+      operationId: delete_category_v1_admin_categories__category_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: category_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Category Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/listings:
+    get:
+      tags:
+      - admin
+      summary: List Listings
+      operationId: list_listings_v1_admin_listings_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Listing
+      operationId: create_listing_v1_admin_listings_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListingCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/listings/{listing_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Listing
+      operationId: get_listing_v1_admin_listings__listing_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: listing_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Listing Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Listing
+      operationId: update_listing_v1_admin_listings__listing_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: listing_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Listing Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListingUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Listing
+      operationId: delete_listing_v1_admin_listings__listing_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: listing_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Listing Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/listings/{listing_id}/publish:
+    post:
+      tags:
+      - admin
+      summary: Publish Listing
+      operationId: publish_listing_v1_admin_listings__listing_id__publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: listing_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Listing Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/listings/{listing_id}/unpublish:
+    post:
+      tags:
+      - admin
+      summary: Unpublish Listing
+      operationId: unpublish_listing_v1_admin_listings__listing_id__unpublish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: listing_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Listing Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ListingRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/media-assets:
+    get:
+      tags:
+      - admin
+      summary: List Media
+      operationId: list_media_v1_admin_media_assets_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_MediaRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Media
+      operationId: create_media_v1_admin_media_assets_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_MediaRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/media-assets/{media_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Media
+      operationId: get_media_v1_admin_media_assets__media_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Media Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_MediaRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Media
+      operationId: update_media_v1_admin_media_assets__media_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Media Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_MediaRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Media
+      operationId: delete_media_v1_admin_media_assets__media_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Media Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/articles:
+    get:
+      tags:
+      - admin
+      summary: List Articles
+      operationId: list_articles_v1_admin_articles_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Article
+      operationId: create_article_v1_admin_articles_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/articles/{article_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Article
+      operationId: get_article_v1_admin_articles__article_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: article_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Article Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Article
+      operationId: update_article_v1_admin_articles__article_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: article_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Article Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Article
+      operationId: delete_article_v1_admin_articles__article_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: article_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Article Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/articles/{article_id}/publish:
+    post:
+      tags:
+      - admin
+      summary: Publish Article
+      operationId: publish_article_v1_admin_articles__article_id__publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: article_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Article Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/articles/{article_id}/unpublish:
+    post:
+      tags:
+      - admin
+      summary: Unpublish Article
+      operationId: unpublish_article_v1_admin_articles__article_id__unpublish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: article_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Article Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_ArticleRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/partners:
+    get:
+      tags:
+      - admin
+      summary: List Partners
+      operationId: list_partners_v1_admin_partners_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_PartnerRead__'
+      security:
+      - HTTPBearer: []
+    post:
+      tags:
+      - admin
+      summary: Create Partner
+      operationId: create_partner_v1_admin_partners_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PartnerRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /v1/admin/partners/{partner_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Partner
+      operationId: get_partner_v1_admin_partners__partner_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: partner_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Partner Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PartnerRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Partner
+      operationId: update_partner_v1_admin_partners__partner_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: partner_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Partner Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PartnerRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Partner
+      operationId: delete_partner_v1_admin_partners__partner_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: partner_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Partner Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/partners/{partner_id}/publish:
+    post:
+      tags:
+      - admin
+      summary: Publish Partner
+      operationId: publish_partner_v1_admin_partners__partner_id__publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: partner_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Partner Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PartnerRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/partners/{partner_id}/unpublish:
+    post:
+      tags:
+      - admin
+      summary: Unpublish Partner
+      operationId: unpublish_partner_v1_admin_partners__partner_id__unpublish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: partner_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Partner Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PartnerRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/plans:
+    get:
+      tags:
+      - admin
+      summary: List Plans
+      operationId: list_plans_v1_admin_plans_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_list_PlanRead__'
+      security:
+      - HTTPBearer: []
+    post:
+      tags:
+      - admin
+      summary: Create Plan
+      operationId: create_plan_v1_admin_plans_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PlanRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /v1/admin/plans/{plan_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Plan
+      operationId: get_plan_v1_admin_plans__plan_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: plan_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PlanRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Plan
+      operationId: update_plan_v1_admin_plans__plan_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: plan_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plan Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PlanRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - admin
+      summary: Delete Plan
+      operationId: delete_plan_v1_admin_plans__plan_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: plan_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plan Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/plans/{plan_id}/publish:
+    post:
+      tags:
+      - admin
+      summary: Publish Plan
+      operationId: publish_plan_v1_admin_plans__plan_id__publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: plan_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PlanRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/plans/{plan_id}/unpublish:
+    post:
+      tags:
+      - admin
+      summary: Unpublish Plan
+      operationId: unpublish_plan_v1_admin_plans__plan_id__unpublish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: plan_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_PlanRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/enquiries:
+    get:
+      tags:
+      - admin
+      summary: List Enquiries
+      operationId: list_enquiries_v1_admin_enquiries_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse_EnquiryRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/enquiries/{enquiry_id}:
+    patch:
+      tags:
+      - admin
+      summary: Update Enquiry
+      operationId: update_enquiry_v1_admin_enquiries__enquiry_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: enquiry_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Enquiry Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnquiryUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_EnquiryRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/exports/contacts:
+    get:
+      tags:
+      - admin
+      summary: Export Contacts
+      operationId: export_contacts_v1_admin_exports_contacts_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: format
+        in: query
+        required: false
+        schema:
+          enum:
+          - json
+          - csv
+          type: string
+          default: json
+          title: Format
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    ArticleCreate:
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Title
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        excerpt:
+          type: string
+          title: Excerpt
+        body:
+          type: string
+          title: Body
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        author_name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Author Name
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        seo_title:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Seo Title
+        seo_description:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Seo Description
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - title
+      - excerpt
+      - body
+      - author_name
+      title: ArticleCreate
+    ArticleRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        title:
+          type: string
+          title: Title
+        slug:
+          type: string
+          title: Slug
+        excerpt:
+          type: string
+          title: Excerpt
+        body:
+          type: string
+          title: Body
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        cover_image:
+          anyOf:
+          - $ref: '#/components/schemas/MediaRead'
+          - type: 'null'
+        author_name:
+          type: string
+          title: Author Name
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        seo_title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Seo Title
+        seo_description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Seo Description
+        status:
+          type: string
+          title: Status
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - title
+      - slug
+      - excerpt
+      - body
+      - cover_media_id
+      - author_name
+      - tags
+      - seo_title
+      - seo_description
+      - status
+      - published_at
+      - created_at
+      - updated_at
+      title: ArticleRead
+    ArticleUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Title
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        excerpt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Excerpt
+        body:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Body
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        author_name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Author Name
+        tags:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tags
+        seo_title:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Seo Title
+        seo_description:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Seo Description
+      additionalProperties: false
+      type: object
+      title: ArticleUpdate
+    CategoryCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        kind:
+          type: string
+          enum:
+          - practice
+          - business
+          - both
+          title: Kind
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - kind
+      title: CategoryCreate
+    CategoryRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        slug:
+          type: string
+          title: Slug
+        kind:
+          type: string
+          title: Kind
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - slug
+      - kind
+      - created_at
+      - updated_at
+      title: CategoryRead
+    CategoryUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Name
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        kind:
+          anyOf:
+          - type: string
+            enum:
+            - practice
+            - business
+            - both
+          - type: 'null'
+          title: Kind
+      additionalProperties: false
+      type: object
+      title: CategoryUpdate
+    DataResponse_ArticleRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/ArticleRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[ArticleRead]
+    DataResponse_CategoryRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/CategoryRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[CategoryRead]
+    DataResponse_EnquiryCreated_:
+      properties:
+        data:
+          $ref: '#/components/schemas/EnquiryCreated'
+      type: object
+      required:
+      - data
+      title: DataResponse[EnquiryCreated]
+    DataResponse_EnquiryRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/EnquiryRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[EnquiryRead]
+    DataResponse_EventRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/EventRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[EventRead]
+    DataResponse_ListingRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/ListingRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[ListingRead]
+    DataResponse_MediaRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/MediaRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[MediaRead]
+    DataResponse_PartnerRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/PartnerRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[PartnerRead]
+    DataResponse_PlanRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/PlanRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[PlanRead]
+    DataResponse_Subscribed_:
+      properties:
+        data:
+          $ref: '#/components/schemas/Subscribed'
+      type: object
+      required:
+      - data
+      title: DataResponse[Subscribed]
+    DataResponse_TicketTypeRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/TicketTypeRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[TicketTypeRead]
+    DataResponse_TokenData_:
+      properties:
+        data:
+          $ref: '#/components/schemas/TokenData'
+      type: object
+      required:
+      - data
+      title: DataResponse[TokenData]
+    DataResponse_UserRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/UserRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[UserRead]
+    DataResponse_VenueRead_:
+      properties:
+        data:
+          $ref: '#/components/schemas/VenueRead'
+      type: object
+      required:
+      - data
+      title: DataResponse[VenueRead]
+    DataResponse_list_CategoryRead__:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/CategoryRead'
+          type: array
+          title: Data
+      type: object
+      required:
+      - data
+      title: DataResponse[list[CategoryRead]]
+    DataResponse_list_PartnerRead__:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/PartnerRead'
+          type: array
+          title: Data
+      type: object
+      required:
+      - data
+      title: DataResponse[list[PartnerRead]]
+    DataResponse_list_PlanRead__:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/PlanRead'
+          type: array
+          title: Data
+      type: object
+      required:
+      - data
+      title: DataResponse[list[PlanRead]]
+    DataResponse_list_RegistrationRead__:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/RegistrationRead'
+          type: array
+          title: Data
+      type: object
+      required:
+      - data
+      title: DataResponse[list[RegistrationRead]]
+    DataResponse_list_TicketTypeRead__:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/TicketTypeRead'
+          type: array
+          title: Data
+      type: object
+      required:
+      - data
+      title: DataResponse[list[TicketTypeRead]]
+    EnquiryCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        email:
+          type: string
+          format: email
+          title: Email
+        phone:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Phone
+        topic:
+          type: string
+          enum:
+          - experience
+          - business
+          - practitioner
+          - other
+          title: Topic
+        body:
+          type: string
+          minLength: 1
+          title: Body
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - email
+      - topic
+      - body
+      title: EnquiryCreate
+    EnquiryCreated:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - created_at
+      title: EnquiryCreated
+    EnquiryRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        email:
+          type: string
+          format: email
+          title: Email
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Phone
+        topic:
+          type: string
+          title: Topic
+        body:
+          type: string
+          title: Body
+        status:
+          type: string
+          title: Status
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - email
+      - phone
+      - topic
+      - body
+      - status
+      - created_at
+      - updated_at
+      title: EnquiryRead
+    EnquiryUpdate:
+      properties:
+        status:
+          type: string
+          enum:
+          - new
+          - closed
+          title: Status
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      title: EnquiryUpdate
+    EntitlementInput:
+      properties:
+        code:
+          type: string
+          enum:
+          - member_rates
+          - directory_listing
+          - event_offers
+          title: Code
+        description:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Description
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - description
+      title: EntitlementInput
+    EntitlementRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        plan_id:
+          type: string
+          format: uuid
+          title: Plan Id
+        code:
+          type: string
+          title: Code
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+      - id
+      - plan_id
+      - code
+      - description
+      title: EntitlementRead
+    EventCreate:
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Title
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        summary:
+          type: string
+          title: Summary
+        description:
+          type: string
+          title: Description
+        starts_at:
+          type: string
+          format: date-time
+          title: Starts At
+        ends_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Ends At
+        venue_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Venue Id
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        kind:
+          type: string
+          enum:
+          - free_rsvp
+          - paid_ticket
+          - members_offer
+          title: Kind
+        capacity:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Capacity
+        membership_offer:
+          type: boolean
+          title: Membership Offer
+          default: false
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - title
+      - summary
+      - description
+      - starts_at
+      - kind
+      title: EventCreate
+    EventRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        title:
+          type: string
+          title: Title
+        slug:
+          type: string
+          title: Slug
+        summary:
+          type: string
+          title: Summary
+        description:
+          type: string
+          title: Description
+        starts_at:
+          type: string
+          format: date-time
+          title: Starts At
+        ends_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Ends At
+        venue_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Venue Id
+        venue:
+          anyOf:
+          - $ref: '#/components/schemas/VenueRead'
+          - type: 'null'
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        cover_image:
+          anyOf:
+          - $ref: '#/components/schemas/MediaRead'
+          - type: 'null'
+        kind:
+          type: string
+          title: Kind
+        capacity:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Capacity
+        spots_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Spots Remaining
+        membership_offer:
+          type: boolean
+          title: Membership Offer
+        status:
+          type: string
+          title: Status
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        ticket_types:
+          items:
+            $ref: '#/components/schemas/TicketTypeRead'
+          type: array
+          title: Ticket Types
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - title
+      - slug
+      - summary
+      - description
+      - starts_at
+      - ends_at
+      - venue_id
+      - cover_media_id
+      - kind
+      - capacity
+      - membership_offer
+      - status
+      - published_at
+      - created_at
+      - updated_at
+      title: EventRead
+    EventUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Title
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Summary
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        starts_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Starts At
+        ends_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Ends At
+        venue_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Venue Id
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        kind:
+          anyOf:
+          - type: string
+            enum:
+            - free_rsvp
+            - paid_ticket
+            - members_offer
+          - type: 'null'
+          title: Kind
+        capacity:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Capacity
+        membership_offer:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Membership Offer
+      additionalProperties: false
+      type: object
+      title: EventUpdate
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ListingCreate:
+      properties:
+        kind:
+          type: string
+          enum:
+          - practitioner
+          - business
+          title: Kind
+        user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        summary:
+          type: string
+          title: Summary
+        description:
+          type: string
+          title: Description
+        phone:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Phone
+        email:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Email
+        website:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Website
+        locality:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Locality
+        featured:
+          type: boolean
+          title: Featured
+          default: false
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        category_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Category Ids
+        media_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Media Ids
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - name
+      - summary
+      - description
+      - locality
+      title: ListingCreate
+    ListingRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          title: Kind
+        user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+        name:
+          type: string
+          title: Name
+        slug:
+          type: string
+          title: Slug
+        summary:
+          type: string
+          title: Summary
+        description:
+          type: string
+          title: Description
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Phone
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Email
+        website:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Website
+        locality:
+          type: string
+          title: Locality
+        featured:
+          type: boolean
+          title: Featured
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        cover_image:
+          anyOf:
+          - $ref: '#/components/schemas/MediaRead'
+          - type: 'null'
+        categories:
+          items:
+            $ref: '#/components/schemas/CategoryRead'
+          type: array
+          title: Categories
+        media:
+          items:
+            $ref: '#/components/schemas/MediaRead'
+          type: array
+          title: Media
+        status:
+          type: string
+          title: Status
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - kind
+      - user_id
+      - name
+      - slug
+      - summary
+      - description
+      - phone
+      - email
+      - website
+      - locality
+      - featured
+      - cover_media_id
+      - status
+      - published_at
+      - created_at
+      - updated_at
+      title: ListingRead
+    ListingUpdate:
+      properties:
+        kind:
+          anyOf:
+          - type: string
+            enum:
+            - practitioner
+            - business
+          - type: 'null'
+          title: Kind
+        user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+        name:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Name
+        slug:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Slug
+        summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Summary
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        phone:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Phone
+        email:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Email
+        website:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Website
+        locality:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Locality
+        featured:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Featured
+        cover_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cover Media Id
+        category_ids:
+          anyOf:
+          - items:
+              type: string
+              format: uuid
+            type: array
+          - type: 'null'
+          title: Category Ids
+        media_ids:
+          anyOf:
+          - items:
+              type: string
+              format: uuid
+            type: array
+          - type: 'null'
+          title: Media Ids
+        status:
+          anyOf:
+          - type: string
+            enum:
+            - draft
+            - pending_review
+            - published
+            - archived
+          - type: 'null'
+          title: Status
+      additionalProperties: false
+      type: object
+      title: ListingUpdate
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - password
+      title: LoginRequest
+    MediaCreate:
+      properties:
+        url:
+          type: string
+          maxLength: 1024
+          minLength: 1
+          title: Url
+        alt:
+          type: string
+          maxLength: 255
+          title: Alt
+          default: ''
+        width:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Width
+        height:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Height
+        kind:
+          type: string
+          enum:
+          - image
+          - video
+          - file
+          title: Kind
+          default: image
+      additionalProperties: false
+      type: object
+      required:
+      - url
+      title: MediaCreate
+    MediaRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        url:
+          type: string
+          title: Url
+        alt:
+          type: string
+          title: Alt
+        width:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Width
+        height:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Height
+        kind:
+          type: string
+          title: Kind
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - url
+      - alt
+      - width
+      - height
+      - kind
+      - created_at
+      - updated_at
+      title: MediaRead
+    MediaUpdate:
+      properties:
+        url:
+          anyOf:
+          - type: string
+            maxLength: 1024
+            minLength: 1
+          - type: 'null'
+          title: Url
+        alt:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Alt
+        width:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Width
+        height:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Height
+        kind:
+          anyOf:
+          - type: string
+            enum:
+            - image
+            - video
+            - file
+          - type: 'null'
+          title: Kind
+      additionalProperties: false
+      type: object
+      title: MediaUpdate
+    NewsletterRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        source:
+          type: string
+          maxLength: 64
+          title: Source
+          default: site_footer
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      title: NewsletterRequest
+    PageMeta:
+      properties:
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+        has_more:
+          type: boolean
+          title: Has More
+      type: object
+      required:
+      - next_cursor
+      - has_more
+      title: PageMeta
+    PaginatedResponse_ArticleRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ArticleRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[ArticleRead]
+    PaginatedResponse_EnquiryRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/EnquiryRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[EnquiryRead]
+    PaginatedResponse_EventRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/EventRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[EventRead]
+    PaginatedResponse_ListingRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ListingRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[ListingRead]
+    PaginatedResponse_MediaRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/MediaRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[MediaRead]
+    PaginatedResponse_VenueRead_:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/VenueRead'
+          type: array
+          title: Data
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      type: object
+      required:
+      - data
+      - meta
+      title: PaginatedResponse[VenueRead]
+    PartnerCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        logo_media_id:
+          type: string
+          format: uuid
+          title: Logo Media Id
+        url:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Url
+        sort_order:
+          type: integer
+          title: Sort Order
+          default: 0
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - logo_media_id
+      title: PartnerCreate
+    PartnerRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        logo_media_id:
+          type: string
+          format: uuid
+          title: Logo Media Id
+        logo:
+          anyOf:
+          - $ref: '#/components/schemas/MediaRead'
+          - type: 'null'
+        url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url
+        sort_order:
+          type: integer
+          title: Sort Order
+        status:
+          type: string
+          title: Status
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - logo_media_id
+      - url
+      - sort_order
+      - status
+      - published_at
+      - created_at
+      - updated_at
+      title: PartnerRead
+    PartnerUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Name
+        logo_media_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Logo Media Id
+        url:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Url
+        sort_order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sort Order
+      additionalProperties: false
+      type: object
+      title: PartnerUpdate
+    PlanCreate:
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Code
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        interval:
+          type: string
+          maxLength: 20
+          title: Interval
+          default: year
+        price_cents:
+          type: integer
+          minimum: 0.0
+          title: Price Cents
+        currency:
+          type: string
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          default: EUR
+        benefit_copy:
+          items:
+            type: string
+          type: array
+          title: Benefit Copy
+        entitlements:
+          items:
+            $ref: '#/components/schemas/EntitlementInput'
+          type: array
+          title: Entitlements
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - name
+      - price_cents
+      title: PlanCreate
+    PlanRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        interval:
+          type: string
+          title: Interval
+        price_cents:
+          type: integer
+          title: Price Cents
+        currency:
+          type: string
+          title: Currency
+        benefit_copy:
+          items:
+            type: string
+          type: array
+          title: Benefit Copy
+        status:
+          type: string
+          title: Status
+        published_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Published At
+        entitlements:
+          items:
+            $ref: '#/components/schemas/EntitlementRead'
+          type: array
+          title: Entitlements
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - code
+      - name
+      - interval
+      - price_cents
+      - currency
+      - benefit_copy
+      - status
+      - published_at
+      - created_at
+      - updated_at
+      title: PlanRead
+    PlanUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Name
+        interval:
+          anyOf:
+          - type: string
+            maxLength: 20
+          - type: 'null'
+          title: Interval
+        price_cents:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Price Cents
+        currency:
+          anyOf:
+          - type: string
+            maxLength: 3
+            minLength: 3
+          - type: 'null'
+          title: Currency
+        benefit_copy:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Benefit Copy
+        entitlements:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/EntitlementInput'
+            type: array
+          - type: 'null'
+          title: Entitlements
+      additionalProperties: false
+      type: object
+      title: PlanUpdate
+    RegistrationCreate:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        ticket_type_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Ticket Type Id
+        source:
+          type: string
+          enum:
+          - site
+          - app
+          - admin
+          title: Source
+          default: site
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - name
+      title: RegistrationCreate
+    RegistrationRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_id:
+          type: string
+          format: uuid
+          title: Event Id
+        user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+        ticket_type_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Ticket Type Id
+        email:
+          type: string
+          format: email
+          title: Email
+        name:
+          type: string
+          title: Name
+        status:
+          type: string
+          title: Status
+        source:
+          type: string
+          title: Source
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - event_id
+      - user_id
+      - ticket_type_id
+      - email
+      - name
+      - status
+      - source
+      - created_at
+      - updated_at
+      title: RegistrationRead
+    Subscribed:
+      properties:
+        subscribed:
+          type: boolean
+          title: Subscribed
+          default: true
+      type: object
+      title: Subscribed
+    TicketTypeCreate:
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          title: Event Id
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        price_cents:
+          type: integer
+          minimum: 0.0
+          title: Price Cents
+        currency:
+          type: string
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          default: EUR
+        quantity_total:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Quantity Total
+      additionalProperties: false
+      type: object
+      required:
+      - event_id
+      - name
+      - price_cents
+      title: TicketTypeCreate
+    TicketTypeRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_id:
+          type: string
+          format: uuid
+          title: Event Id
+        name:
+          type: string
+          title: Name
+        price_cents:
+          type: integer
+          title: Price Cents
+        currency:
+          type: string
+          title: Currency
+        quantity_total:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Quantity Total
+        spots_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Spots Remaining
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - event_id
+      - name
+      - price_cents
+      - currency
+      - quantity_total
+      - created_at
+      - updated_at
+      title: TicketTypeRead
+    TicketTypeUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Name
+        price_cents:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Price Cents
+        currency:
+          anyOf:
+          - type: string
+            maxLength: 3
+            minLength: 3
+          - type: 'null'
+          title: Currency
+        quantity_total:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Quantity Total
+      additionalProperties: false
+      type: object
+      title: TicketTypeUpdate
+    TokenData:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        token_type:
+          type: string
+          title: Token Type
+          default: bearer
+        user:
+          $ref: '#/components/schemas/UserRead'
+      type: object
+      required:
+      - access_token
+      - user
+      title: TokenData
+    UserRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          format: email
+          title: Email
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Phone
+        roles:
+          items:
+            type: string
+          type: array
+          title: Roles
+        locale:
+          type: string
+          title: Locale
+        marketing_opt_in:
+          type: boolean
+          title: Marketing Opt In
+        email_verified_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Email Verified At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - email
+      - name
+      - phone
+      - roles
+      - locale
+      - marketing_opt_in
+      - email_verified_at
+      - created_at
+      - updated_at
+      title: UserRead
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VenueCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        address:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Address
+        locality:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Locality
+        geo_lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lat
+        geo_lng:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lng
+        wix_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Wix Id
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - locality
+      title: VenueCreate
+    VenueRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Address
+        locality:
+          type: string
+          title: Locality
+        geo_lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lat
+        geo_lng:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lng
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - address
+      - locality
+      - created_at
+      - updated_at
+      title: VenueRead
+    VenueUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Name
+        address:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Address
+        locality:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Locality
+        geo_lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lat
+        geo_lng:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Geo Lng
+      additionalProperties: false
+      type: object
+      title: VenueUpdate
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

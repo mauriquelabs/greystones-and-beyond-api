@@ -26,6 +26,7 @@ from wellness_api.modules.events.schemas import (
     VenueRead,
     VenueUpdate,
 )
+from wellness_api.shared.emails import normalize_email
 from wellness_api.shared.errors import (
     CapacityExceededError,
     ConflictError,
@@ -35,6 +36,7 @@ from wellness_api.shared.errors import (
 from wellness_api.shared.idempotency import (
     get_idempotency,
     hash_payload,
+    lock_idempotency_key,
     replay_or_conflict,
     store_idempotency,
 )
@@ -483,11 +485,21 @@ async def register(
     payload: RegistrationCreate,
     idempotency_key: UUID,
 ) -> tuple[int, dict[str, Any]]:
-    """Lock the event, then check event capacity and ticket capacity separately."""
+    """Register for a published event.
+
+    Locks the Idempotency-Key globally, then the event row, and checks event
+    capacity and ticket capacity separately.
+
+    Phase 1 notes:
+    - ``members_offer`` events do not verify an active membership.
+    - ``paid_ticket`` registrations stay ``pending_payment`` and hold capacity
+      until a later payments slice cancels or confirms them.
+    """
     route = f"/v1/events/{event_id}/registrations"
     body = payload.model_dump(mode="json")
     digest = hash_payload(body)
 
+    await lock_idempotency_key(db, idempotency_key)
     existing = await get_idempotency(db, idempotency_key)
     if existing is not None:
         return replay_or_conflict(existing, route=route, request_hash=digest)
@@ -495,10 +507,6 @@ async def register(
     event = await db.scalar(select(Event).where(Event.id == event_id).with_for_update())
     if event is None or event.status != "published":
         raise NotFoundError("Event not found")
-
-    existing = await get_idempotency(db, idempotency_key)
-    if existing is not None:
-        return replay_or_conflict(existing, route=route, request_hash=digest)
 
     _validate_ticket_rules(event, payload)
 
@@ -546,7 +554,7 @@ async def register(
     registration = Registration(
         event_id=event.id,
         ticket_type_id=ticket.id if ticket is not None else None,
-        email=payload.email.lower(),
+        email=normalize_email(str(payload.email)),
         name=payload.name,
         status=status,
         source=payload.source,
@@ -570,6 +578,7 @@ async def register(
         body=response,
     )
     await communications_service.enqueue_registration_email(
+        db,
         email=registration.email,
         name=registration.name,
         event_title=event.title,

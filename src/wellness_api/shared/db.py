@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 
+import structlog
 from sqlalchemy import DateTime, MetaData, Uuid, func
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -15,6 +16,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from wellness_api.config import get_settings
 
+logger = structlog.get_logger(__name__)
+
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
@@ -22,6 +25,8 @@ NAMING_CONVENTION = {
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+AfterCommitCallback = Callable[[], Awaitable[None]]
 
 
 class Base(DeclarativeBase):
@@ -68,6 +73,21 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     return _sessionmaker
 
 
+def on_after_commit(session: AsyncSession, callback: AfterCommitCallback) -> None:
+    """Run callback only after the request transaction commits successfully."""
+    session.info.setdefault("after_commit", []).append(callback)
+
+
+async def run_after_commit_callbacks(session: AsyncSession) -> None:
+    callbacks: list[AfterCommitCallback] = list(session.info.get("after_commit", []))
+    session.info["after_commit"] = []
+    for callback in callbacks:
+        try:
+            await callback()
+        except Exception:
+            logger.exception("after_commit_callback_failed")
+
+
 async def get_db() -> AsyncIterator[AsyncSession]:
     async with get_sessionmaker()() as session:
         try:
@@ -76,6 +96,8 @@ async def get_db() -> AsyncIterator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+        else:
+            await run_after_commit_callbacks(session)
 
 
 async def dispose_engine() -> None:

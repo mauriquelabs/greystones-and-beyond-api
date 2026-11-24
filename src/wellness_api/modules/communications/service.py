@@ -20,6 +20,8 @@ from wellness_api.modules.communications.tasks import (
     send_registration_confirmation,
 )
 from wellness_api.modules.identity import service as identity_service
+from wellness_api.shared.db import on_after_commit
+from wellness_api.shared.emails import normalize_email
 from wellness_api.shared.errors import NotFoundError
 from wellness_api.shared.pagination import (
     PageMeta,
@@ -32,7 +34,7 @@ from wellness_api.shared.pagination import (
 
 
 async def subscribe(db: AsyncSession, payload: NewsletterRequest) -> Subscribed:
-    email = payload.email.lower()
+    email = normalize_email(str(payload.email))
     existing = await db.scalar(
         select(NewsletterSubscription).where(NewsletterSubscription.email == email)
     )
@@ -48,7 +50,7 @@ async def subscribe(db: AsyncSession, payload: NewsletterRequest) -> Subscribed:
 async def create_enquiry(db: AsyncSession, payload: EnquiryCreate) -> EnquiryCreated:
     enquiry = Enquiry(
         name=payload.name,
-        email=payload.email.lower(),
+        email=normalize_email(str(payload.email)),
         phone=payload.phone,
         topic=payload.topic,
         body=payload.body,
@@ -58,6 +60,7 @@ async def create_enquiry(db: AsyncSession, payload: EnquiryCreate) -> EnquiryCre
     await db.flush()
     await db.refresh(enquiry)
     await enqueue_enquiry_notification(
+        db,
         enquiry_id=enquiry.id,
         email=enquiry.email,
         topic=enquiry.topic,
@@ -137,30 +140,38 @@ async def export_contacts(db: AsyncSession) -> list[ContactRecord]:
 
 
 async def enqueue_registration_email(
+    db: AsyncSession,
     *,
     email: str,
     name: str,
     event_title: str,
     registration_id: UUID,
 ) -> None:
-    await send_registration_confirmation.defer_async(
-        email=email,
-        name=name,
-        event_title=event_title,
-        registration_id=str(registration_id),
-    )
+    async def _defer() -> None:
+        await send_registration_confirmation.defer_async(
+            email=email,
+            name=name,
+            event_title=event_title,
+            registration_id=str(registration_id),
+        )
+
+    on_after_commit(db, _defer)
 
 
 async def enqueue_enquiry_notification(
+    db: AsyncSession,
     *,
     enquiry_id: UUID,
     email: str,
     topic: str,
     name: str,
 ) -> None:
-    await send_enquiry_notification.defer_async(
-        enquiry_id=str(enquiry_id),
-        email=email,
-        topic=topic,
-        name=name,
-    )
+    async def _defer() -> None:
+        await send_enquiry_notification.defer_async(
+            enquiry_id=str(enquiry_id),
+            email=email,
+            topic=topic,
+            name=name,
+        )
+
+    on_after_commit(db, _defer)

@@ -4,10 +4,16 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 EnquiryTopic = Literal["experience", "business", "practitioner", "other"]
 EnquiryStatus = Literal["new", "closed"]
+
+
+def _strip_email(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip()
+    return value
 
 
 class NewsletterRequest(BaseModel):
@@ -15,6 +21,11 @@ class NewsletterRequest(BaseModel):
 
     email: EmailStr
     source: str = Field(default="site_footer", max_length=64)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def strip_email(cls, value: object) -> object:
+        return _strip_email(value)
 
 
 class Subscribed(BaseModel):
@@ -29,6 +40,11 @@ class EnquiryCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     topic: EnquiryTopic
     body: str = Field(min_length=1)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def strip_email(cls, value: object) -> object:
+        return _strip_email(value)
 
 
 class EnquiryCreated(BaseModel):

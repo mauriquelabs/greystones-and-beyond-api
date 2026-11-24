@@ -177,3 +177,10 @@ class RegistrationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     ticket_type_id: UUID | None = None
     source: RegistrationSource = "site"
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def strip_email(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value

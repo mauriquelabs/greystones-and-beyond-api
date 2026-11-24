@@ -2,6 +2,17 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_LOCAL_ENVS = frozenset({"local", "test", "ci", "dev", "development"})
+_WEAK_JWT_SECRETS = frozenset(
+    {
+        "",
+        "dev-secret-change-me-dev-secret-change",
+        "change-me-to-a-long-random-string",
+        "ci-secret-ci-secret-ci-secret-ci",
+        "test-secret-test-secret-test-secret",
+    }
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -33,6 +44,17 @@ class Settings(BaseSettings):
         return url
 
 
+def validate_settings(settings: Settings) -> None:
+    if settings.env.lower() in _LOCAL_ENVS:
+        return
+    if len(settings.jwt_secret) < 32 or settings.jwt_secret in _WEAK_JWT_SECRETS:
+        raise RuntimeError(
+            "JWT_SECRET must be a strong secret (at least 32 characters) when ENV is not local/test"
+        )
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    validate_settings(settings)
+    return settings

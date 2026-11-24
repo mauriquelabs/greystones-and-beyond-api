@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import Header
-from sqlalchemy import DateTime, Integer, String, func
+from sqlalchemy import DateTime, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +45,20 @@ def require_idempotency_key(
     except ValueError as exc:
         detail: ErrorDetail = {"field": "Idempotency-Key", "issue": "must be a UUID"}
         raise ValidationDomainError("Idempotency-Key must be a UUID", details=[detail]) from exc
+
+
+async def lock_idempotency_key(db: AsyncSession, key: UUID) -> None:
+    """Serialize all uses of the same Idempotency-Key for the current transaction.
+
+    Event-row locks alone do not protect keys reused across different events.
+    """
+    # Two-int form takes signed int4 values; use the first eight bytes of the UUID.
+    high = int.from_bytes(key.bytes[0:4], byteorder="big", signed=True)
+    low = int.from_bytes(key.bytes[4:8], byteorder="big", signed=True)
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:high, :low)"),
+        {"high": high, "low": low},
+    )
 
 
 async def get_idempotency(db: AsyncSession, key: UUID) -> IdempotencyKey | None:

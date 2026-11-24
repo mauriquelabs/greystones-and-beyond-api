@@ -20,7 +20,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql.sqltypes import Uuid
 
 from wellness_api.modules.content.models import MediaAsset
+from wellness_api.modules.identity.models import User
 from wellness_api.shared.db import Base, TimestampMixin, UUIDMixin
+
+# Registers the users table so registrations.user_id can resolve users.id.
+_ = User
 
 
 class Venue(UUIDMixin, TimestampMixin, Base):

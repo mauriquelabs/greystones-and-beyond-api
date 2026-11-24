@@ -40,8 +40,10 @@ uv run ruff format --check .
 uv run mypy src
 uv run python scripts/export_openapi.py
 git diff --exit-code docs/openapi.yaml
-uv run pytest -v
+uv run pytest -v --cov=wellness_api --cov-report=term-missing
 ```
+
+Coverage uses `greenlet` concurrency so SQLAlchemy's async greenlet hops are counted. The report fails under 90%.
 
 `docs/openapi.yaml` is the generated OpenAPI 3.1 contract. Regenerate it with `scripts/export_openapi.py` whenever the API changes.
 

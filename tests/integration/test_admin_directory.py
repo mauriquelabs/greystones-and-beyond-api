@@ -1,9 +1,32 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import operator_headers
+
+
+async def test_listing_rejects_unknown_user(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="listings@example.com")
+    missing = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json={
+            "kind": "practitioner",
+            "user_id": str(uuid4()),
+            "name": "Unknown Owner",
+            "summary": "Studio notes.",
+            "description": "No linked account.",
+            "locality": "Greystones",
+        },
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
 
 
 async def test_category_and_listing_admin_lifecycle(

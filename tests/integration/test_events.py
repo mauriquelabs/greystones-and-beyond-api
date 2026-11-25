@@ -279,6 +279,62 @@ async def test_idempotency_key_is_global_across_events(committed_client: AsyncCl
     assert sorted(statuses) == [201, 409]
 
 
+async def test_unpublished_event_rejects_registration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Still Draft")
+    response = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+async def test_members_offer_holds_capacity_without_a_membership(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Member Cove", kind="members_offer", capacity=1)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    first = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert first.status_code == 201, first.text
+
+    overflow = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "second@example.com", "name": "Second"},
+    )
+    assert overflow.status_code == 409
+    assert overflow.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+
+async def test_malformed_cursor_and_idempotency_key(client: AsyncClient) -> None:
+    cursor = await client.get("/v1/events", params={"cursor": "%%%"})
+    assert cursor.status_code == 422
+    assert cursor.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    bad_key = await client.post(
+        f"/v1/events/{uuid4()}/registrations",
+        headers={"Idempotency-Key": "not-a-uuid"},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert bad_key.status_code == 422
+    body = bad_key.json()["error"]
+    assert body["code"] == "VALIDATION_ERROR"
+    assert body["details"][0]["field"] == "Idempotency-Key"
+
+
 async def test_registration_email_is_normalized(
     client: AsyncClient,
     db_session: AsyncSession,

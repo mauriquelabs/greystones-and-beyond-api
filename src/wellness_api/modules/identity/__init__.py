@@ -1,1 +1,1 @@
-"""Identity bounded context: users, passwords, and operator access."""
+"""Identity bounded context: users, passwords, and role-based access."""

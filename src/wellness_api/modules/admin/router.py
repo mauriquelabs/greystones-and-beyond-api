@@ -14,7 +14,10 @@ from wellness_api.modules.communications import service as communications_servic
 from wellness_api.modules.content import service as content_service
 from wellness_api.modules.directory import service as directory_service
 from wellness_api.modules.events import service as events_service
-from wellness_api.modules.identity.router import require_operator
+from wellness_api.modules.identity import schemas as identity_schemas
+from wellness_api.modules.identity import service as identity_service
+from wellness_api.modules.identity.models import User
+from wellness_api.modules.identity.router import require_admin, require_operator
 from wellness_api.modules.memberships import service as memberships_service
 from wellness_api.shared.db import get_db
 from wellness_api.shared.pagination import DataResponse, PaginatedResponse
@@ -533,3 +536,23 @@ async def export_contacts(
         content=payload.model_dump_json(),
         media_type="application/json",
     )
+
+
+@router.post(
+    "/create-account",
+    status_code=201,
+    response_model=DataResponse[identity_schemas.UserRead],
+)
+async def create_account(
+    payload: identity_schemas.CreateAccountRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> DataResponse[identity_schemas.UserRead]:
+    user = await identity_service.create_account(
+        db,
+        email=payload.email,
+        password=payload.password,
+        name=payload.name,
+        role=payload.role,
+    )
+    return DataResponse(data=identity_service.to_user_read(user))

@@ -2187,6 +2187,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /v1/admin/create-account:
+    post:
+      tags:
+      - admin
+      summary: Create Account
+      operationId: create_account_v1_admin_create_account_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataResponse_UserRead_'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
 components:
   schemas:
     ArticleCreate:
@@ -2485,6 +2512,34 @@ components:
       additionalProperties: false
       type: object
       title: CategoryUpdate
+    CreateAccountRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          minLength: 1
+          title: Password
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Name
+        role:
+          type: string
+          const: operator
+          title: Role
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - password
+      - role
+      title: CreateAccountRequest
     DataResponse_ArticleRead_:
       properties:
         data:

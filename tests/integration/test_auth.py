@@ -4,8 +4,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import add_user, login
 from wellness_api.modules.identity.roles import PUBLISH, Role, has_privilege
-from wellness_api.modules.identity.service import create_account, upsert_admin, upsert_operator
-from wellness_api.shared.errors import ValidationDomainError
+from wellness_api.modules.identity.service import (
+    authenticate,
+    create_account,
+    upsert_admin,
+    upsert_operator,
+)
+from wellness_api.shared.errors import UnauthorizedError, ValidationDomainError
 
 
 def test_unknown_role_grants_nothing() -> None:
@@ -175,6 +180,86 @@ async def test_create_account_service_rejects_unassignable_role(
             name=None,
             role=Role.ADMIN,
         )
+
+
+async def test_create_account_normalizes_email(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session,
+        email="admin@example.com",
+        password="admin-password",
+        roles=["admin"],
+    )
+    headers = await login(client, "admin@example.com", "admin-password")
+    created = await client.post(
+        "/v1/admin/create-account",
+        headers=headers,
+        json={
+            "email": "  Ops@Example.com ",
+            "password": "operator-password",
+            "role": "operator",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["email"] == "ops@example.com"
+
+    signed_in = await login(client, "OPS@example.com", "operator-password")
+    me = await client.get("/v1/me", headers=signed_in)
+    assert me.status_code == 200
+    assert me.json()["data"]["email"] == "ops@example.com"
+
+    duplicate = await client.post(
+        "/v1/admin/create-account",
+        headers=headers,
+        json={
+            "email": "ops@example.com",
+            "password": "operator-password",
+            "role": "operator",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "CONFLICT"
+
+
+async def test_null_password_hash_cannot_authenticate(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await add_user(
+        db_session,
+        email="nopass@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    user.password_hash = None
+    await db_session.commit()
+    monkeypatch.setattr(
+        "wellness_api.modules.identity.service.verify_password",
+        lambda _password, _password_hash: True,
+    )
+
+    with pytest.raises(UnauthorizedError):
+        await authenticate(db_session, "nopass@example.com", "anything")
+
+
+async def test_upsert_operator_keeps_existing_roles(db_session: AsyncSession) -> None:
+    admin = await upsert_admin(
+        db_session,
+        email="both@example.com",
+        password="admin-password",
+        name="Ada",
+    )
+    updated = await upsert_operator(
+        db_session,
+        email="  Both@Example.com ",
+        password="operator-password",
+        name=None,
+    )
+    assert updated.id == admin.id
+    assert updated.roles == ["admin", "operator"]
+    assert updated.name == "Ada"
 
 
 async def test_upsert_admin_replaces_roles(db_session: AsyncSession) -> None:

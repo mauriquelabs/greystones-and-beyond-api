@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wellness_api.modules.identity import service
 from wellness_api.modules.identity.models import User
+from wellness_api.modules.identity.roles import MANAGE_ACCOUNTS, PUBLISH, has_privilege
 from wellness_api.modules.identity.schemas import LoginRequest, TokenData, UserRead
 from wellness_api.shared.db import get_db
 from wellness_api.shared.errors import ForbiddenError, UnauthorizedError
@@ -30,8 +31,16 @@ async def get_current_user(
 async def require_operator(
     user: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    if "operator" not in user.roles:
-        raise ForbiddenError("Operator role required")
+    if not has_privilege(user.roles, PUBLISH):
+        raise ForbiddenError("Publishing access required")
+    return user
+
+
+async def require_admin(
+    user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    if not has_privilege(user.roles, MANAGE_ACCOUNTS):
+        raise ForbiddenError("Account management required")
     return user
 
 

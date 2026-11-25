@@ -6,14 +6,13 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, String, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
+from wellness_api.modules.identity.roles import ROLES_ARRAY_SQL
 from wellness_api.shared.db import Base, TimestampMixin, UUIDMixin
-
-_ROLES = "ARRAY['member', 'practitioner', 'business', 'operator']::varchar[]"
 
 
 class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint(f"roles <@ {_ROLES}", name="roles_allowed"),)
+    __table_args__ = (CheckConstraint(f"roles <@ {ROLES_ARRAY_SQL}", name="roles_allowed"),)
 
     wix_id: Mapped[str | None] = mapped_column(String(128), index=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)

@@ -11,9 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wellness_api.config import get_settings
 from wellness_api.modules.identity.models import User
+from wellness_api.modules.identity.roles import ASSIGNABLE_ROLES, Role
 from wellness_api.modules.identity.schemas import MarketingContact, UserRead
 from wellness_api.shared.emails import normalize_email
-from wellness_api.shared.errors import NotFoundError, UnauthorizedError
+from wellness_api.shared.errors import (
+    ConflictError,
+    ErrorDetail,
+    NotFoundError,
+    UnauthorizedError,
+    ValidationDomainError,
+)
 
 _hasher = PasswordHash.recommended()
 _ALGORITHM = "HS256"
@@ -98,7 +105,7 @@ async def upsert_operator(
 ) -> User:
     normalized = normalize_email(email)
     user = await get_user_by_email(db, normalized)
-    roles = ["operator"]
+    roles = [Role.OPERATOR.value]
     if user is None:
         user = User(
             email=normalized,
@@ -112,8 +119,62 @@ async def upsert_operator(
         if name is not None:
             user.name = name
         current = set(user.roles)
-        current.add("operator")
+        current.add(Role.OPERATOR.value)
         user.roles = sorted(current)
+    await db.flush()
+    await db.refresh(user)
+    return user
+
+
+async def upsert_admin(
+    db: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    name: str | None,
+) -> User:
+    normalized = normalize_email(email)
+    user = await get_user_by_email(db, normalized)
+    roles = [Role.ADMIN.value]
+    if user is None:
+        user = User(
+            email=normalized,
+            name=name,
+            password_hash=hash_password(password),
+            roles=roles,
+        )
+        db.add(user)
+    else:
+        user.password_hash = hash_password(password)
+        if name is not None:
+            user.name = name
+        user.roles = roles
+    await db.flush()
+    await db.refresh(user)
+    return user
+
+
+async def create_account(
+    db: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    name: str | None,
+    role: Role,
+) -> User:
+    if role not in ASSIGNABLE_ROLES:
+        detail: ErrorDetail = {"field": "role", "issue": "role cannot be assigned"}
+        raise ValidationDomainError("Role cannot be assigned", details=[detail])
+    normalized = normalize_email(email)
+    if await get_user_by_email(db, normalized) is not None:
+        raise ConflictError("An account with this email already exists")
+    user = User(
+        email=normalized,
+        name=name,
+        password_hash=hash_password(password),
+        roles=[role.value],
+    )
+    db.add(user)
     await db.flush()
     await db.refresh(user)
     return user

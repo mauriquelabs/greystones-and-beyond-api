@@ -38,3 +38,22 @@ jobs:
       - run: git diff --exit-code docs/openapi.yaml
       - run: uv run alembic upgrade head
       - run: uv run pytest -v --cov=wellness_api --cov-report=term-missing
+
+  deploy-staging:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://greystones-api-staging.fly.dev
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+      - run: flyctl deploy --remote-only --app greystones-api-staging
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

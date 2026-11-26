@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,5 +87,44 @@ async def test_directory_filters_and_hides_drafts(
     hidden = await client.get("/v1/listings/hidden-guide")
     assert hidden.status_code == 404
 
+    featured = await client.get("/v1/listings", params={"featured": True})
+    assert [item["name"] for item in featured.json()["data"]] == ["Niamh Byrne"]
+    ordinary = await client.get("/v1/listings", params={"featured": False})
+    assert [item["name"] for item in ordinary.json()["data"]] == ["Harbour Cafe"]
+
+    first_page = await client.get("/v1/listings", params={"limit": 1})
+    assert [item["name"] for item in first_page.json()["data"]] == ["Niamh Byrne"]
+    assert first_page.json()["meta"]["has_more"] is True
+    second_page = await client.get(
+        "/v1/listings",
+        params={"limit": 1, "cursor": first_page.json()["meta"]["next_cursor"]},
+    )
+    assert [item["name"] for item in second_page.json()["data"]] == ["Harbour Cafe"]
+    assert second_page.json()["meta"]["has_more"] is False
+
     categories = await client.get("/v1/categories", params={"kind": "practice"})
     assert [item["slug"] for item in categories.json()["data"]] == ["yoga"]
+
+
+async def test_listing_rejects_unknown_category(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session, email="ops@example.com", password="operator-password", roles=["operator"]
+    )
+    headers = await login(client, "ops@example.com", "operator-password")
+    missing = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json={
+            "kind": "practitioner",
+            "name": "Unknown Category",
+            "summary": "No category.",
+            "description": "Missing link.",
+            "locality": "Greystones",
+            "category_ids": [str(uuid4())],
+        },
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"

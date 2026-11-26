@@ -177,3 +177,31 @@ async def test_media_article_and_partner_admin_lifecycle(
     ):
         deleted = await client.delete(path_suffix, headers=headers)
         assert deleted.status_code == 204
+
+
+async def test_partner_logo_cannot_be_deleted_while_in_use(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="logos@example.com")
+    media = await client.post(
+        "/v1/admin/media-assets",
+        headers=headers,
+        json={"url": "https://cdn.example/logo.png", "alt": "Logo"},
+    )
+    assert media.status_code == 201, media.text
+    media_id = media.json()["data"]["id"]
+    partner = await client.post(
+        "/v1/admin/partners",
+        headers=headers,
+        json={"name": "Tide Press", "logo_media_id": media_id},
+    )
+    assert partner.status_code == 201, partner.text
+
+    blocked = await client.delete(f"/v1/admin/media-assets/{media_id}", headers=headers)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CONFLICT"
+    assert blocked.json()["error"]["message"] == "Media asset is still in use"
+
+    still_there = await client.get(f"/v1/admin/media-assets/{media_id}", headers=headers)
+    assert still_there.status_code == 200

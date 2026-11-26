@@ -22,6 +22,15 @@ def test_non_local_env_accepts_strong_jwt_secret() -> None:
     )
 
 
+def test_non_local_env_rejects_secret_shorter_than_32_characters() -> None:
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        validate_settings(Settings(env="staging", jwt_secret="s" * 31))
+
+
+def test_non_local_env_accepts_a_32_character_secret() -> None:
+    validate_settings(Settings(env="staging", jwt_secret="s" * 32))
+
+
 def test_local_asyncpg_url_is_unchanged() -> None:
     url = "postgresql+asyncpg://wellness:wellness@localhost:5432/wellness"
     settings = Settings(env="local", database_url=url)

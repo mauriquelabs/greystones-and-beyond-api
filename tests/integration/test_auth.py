@@ -1,3 +1,7 @@
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import jwt
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -204,3 +208,72 @@ async def test_upsert_admin_replaces_roles(db_session: AsyncSession) -> None:
     )
     assert created.roles == ["admin"]
     assert created.name is None
+
+
+def _token(subject: object, *, expired: bool = False) -> str:
+    now = datetime.now(UTC)
+    expires = now + (timedelta(minutes=-10) if expired else timedelta(hours=1))
+    return jwt.encode(
+        {
+            "sub": subject,
+            "roles": ["operator"],
+            "iat": int(now.timestamp()),
+            "exp": int(expires.timestamp()),
+        },
+        "test-secret-test-secret-test-secret",
+        algorithm="HS256",
+    )
+
+
+async def test_wrong_password_matches_unknown_account(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session,
+        email="member@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    wrong = await client.post(
+        "/v1/auth/login",
+        json={"email": "member@example.com", "password": "not-the-password"},
+    )
+    missing = await client.post(
+        "/v1/auth/login",
+        json={"email": "missing@example.com", "password": "not-the-password"},
+    )
+    assert wrong.status_code == 401
+    assert missing.status_code == 401
+    assert wrong.json()["error"]["code"] == "UNAUTHORIZED"
+    assert wrong.json()["error"]["message"] == missing.json()["error"]["message"]
+
+
+async def test_invalid_or_removed_tokens_cannot_access_the_account(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    user = await add_user(
+        db_session,
+        email="operator@example.com",
+        password="correct-horse",
+        roles=["operator"],
+    )
+    headers = await login(client, "operator@example.com", "correct-horse")
+    token = headers["Authorization"].removeprefix("Bearer ")
+
+    async def me(bearer: str) -> int:
+        response = await client.get("/v1/me", headers={"Authorization": f"Bearer {bearer}"})
+        assert response.json()["error"]["code"] in {"UNAUTHORIZED", "NOT_FOUND"}
+        return response.status_code
+
+    assert await me(_token(str(uuid4()), expired=True)) == 401
+    assert await me(token[:-1] + ("A" if token[-1] != "A" else "B")) == 401
+    assert await me(_token("not-a-uuid")) == 401
+    assert await me(_token(12345)) == 401
+
+    await db_session.delete(user)
+    await db_session.commit()
+    removed = await client.get("/v1/me", headers=headers)
+    assert removed.status_code == 404
+    assert removed.json()["error"]["code"] == "NOT_FOUND"

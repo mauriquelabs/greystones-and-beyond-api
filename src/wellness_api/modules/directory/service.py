@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import set_committed_value
@@ -257,9 +257,12 @@ async def _list_listings(
                 "Invalid cursor",
                 details=[{"field": "cursor", "issue": "malformed"}],
             )
+        # Featured sorts first. SQLAlchemy rejects `<` on a boolean, and only a
+        # featured row has later rows with featured = false.
+        featured_before = Listing.featured.is_(False) if cursor_featured else false()
         stmt = stmt.where(
             or_(
-                Listing.featured < cursor_featured,
+                featured_before,
                 and_(Listing.featured == cursor_featured, Listing.name > name),
                 and_(
                     Listing.featured == cursor_featured,

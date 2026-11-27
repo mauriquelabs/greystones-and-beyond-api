@@ -550,7 +550,9 @@ async def register(
         if ticket_count >= ticket.quantity_total:
             raise CapacityExceededError("Ticket type capacity has been reached")
 
-    status = "confirmed" if event.kind == "free_rsvp" else "pending_payment"
+    # paid_ticket waits for the payments slice. free_rsvp and members_offer
+    # are confirmed now; members_offer does not check membership yet.
+    status = "pending_payment" if event.kind == "paid_ticket" else "confirmed"
     registration = Registration(
         event_id=event.id,
         ticket_type_id=ticket.id if ticket is not None else None,

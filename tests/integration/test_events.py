@@ -301,3 +301,160 @@ async def test_registration_email_is_normalized(
         json={"email": "guest@example.com", "name": "Guest"},
     )
     assert duplicate.status_code == 409
+
+
+async def test_create_event_rejects_an_end_before_the_start(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    starts = datetime.now(UTC) + timedelta(days=2)
+    payload = {
+        "title": "Window Check",
+        "summary": "A timed session.",
+        "description": "Stay for the whole hour.",
+        "starts_at": starts.isoformat(),
+        "kind": "free_rsvp",
+        "membership_offer": False,
+    }
+    aligned = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={**payload, "ends_at": starts.isoformat()},
+    )
+    assert aligned.status_code == 201, aligned.text
+
+    backwards = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            **payload,
+            "title": "Backwards",
+            "ends_at": (starts - timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert backwards.status_code == 422
+    body = backwards.json()["error"]
+    assert body["code"] == "VALIDATION_ERROR"
+    assert body["message"] == "ends_at must be on or after starts_at"
+    assert body["details"] == [{"field": "ends_at", "issue": "before starts_at"}]
+
+
+async def test_cancelled_registration_releases_event_capacity(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="One Mat", capacity=1)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    first = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "first@example.com", "name": "First"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["data"]["status"] == "confirmed"
+
+    blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "second@example.com", "name": "Second"},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+    registration = await db_session.scalar(
+        select(Registration).where(Registration.email == "first@example.com")
+    )
+    assert registration is not None
+    registration.status = "cancelled"
+    await db_session.commit()
+
+    freed = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert freed.status_code == 200
+    assert freed.json()["data"]["spots_remaining"] == 1
+
+    second = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "second@example.com", "name": "Second"},
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["data"]["status"] == "confirmed"
+    full = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert full.json()["data"]["spots_remaining"] == 0
+
+
+async def test_event_capacity_blocks_while_ticket_spots_remain(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Tight Studio", kind="paid_ticket", capacity=1)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={
+            "event_id": event["id"],
+            "name": "General",
+            "price_cents": 2000,
+            "quantity_total": 5,
+        },
+    )
+    assert ticket.status_code == 201, ticket.text
+    ticket_id = ticket.json()["data"]["id"]
+
+    first = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "one@example.com", "name": "One", "ticket_type_id": ticket_id},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["data"]["status"] == "pending_payment"
+
+    blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "two@example.com", "name": "Two", "ticket_type_id": ticket_id},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+    detail = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["data"]["spots_remaining"] == 0
+    assert detail.json()["data"]["ticket_types"][0]["spots_remaining"] == 4
+
+
+async def test_slug_allocation_stops_at_the_suffix_cap(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    slugs: list[str] = []
+    for _ in range(20):
+        created = await _event(client, headers, title="Slug Cap")
+        slugs.append(str(created["slug"]))
+    assert slugs[0] == "slug-cap"
+    assert slugs[-1] == "slug-cap-20"
+    assert len(set(slugs)) == 20
+
+    overflow = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            "title": "Slug Cap",
+            "summary": "A dawn session on the shore.",
+            "description": "Bring a mat.",
+            "starts_at": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+            "kind": "free_rsvp",
+            "membership_offer": False,
+        },
+    )
+    assert overflow.status_code == 409
+    assert overflow.json()["error"]["code"] == "CONFLICT"
+    assert overflow.json()["error"]["message"] == "Could not allocate a unique slug for 'Slug Cap'"

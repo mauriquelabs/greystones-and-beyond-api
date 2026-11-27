@@ -177,3 +177,37 @@ async def test_media_article_and_partner_admin_lifecycle(
     ):
         deleted = await client.delete(path_suffix, headers=headers)
         assert deleted.status_code == 204
+
+
+async def test_republish_keeps_the_original_published_at(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="magazine@example.com")
+    created = await client.post(
+        "/v1/admin/articles",
+        headers=headers,
+        json={
+            "title": "Pier Notes",
+            "excerpt": "Evening light.",
+            "body": "Walk south.",
+            "author_name": "Editor",
+        },
+    )
+    assert created.status_code == 201, created.text
+    article_id = created.json()["data"]["id"]
+
+    first = await client.post(f"/v1/admin/articles/{article_id}/publish", headers=headers)
+    assert first.status_code == 200
+    published_at = first.json()["data"]["published_at"]
+    assert published_at is not None
+
+    unpublished = await client.post(f"/v1/admin/articles/{article_id}/unpublish", headers=headers)
+    assert unpublished.status_code == 200
+    assert unpublished.json()["data"]["status"] == "draft"
+    assert unpublished.json()["data"]["published_at"] == published_at
+
+    second = await client.post(f"/v1/admin/articles/{article_id}/publish", headers=headers)
+    assert second.status_code == 200
+    assert second.json()["data"]["status"] == "published"
+    assert second.json()["data"]["published_at"] == published_at

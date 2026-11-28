@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -171,3 +173,62 @@ async def test_enquiry_admin_and_contact_export(
     assert "email,name,phone,source,marketing_opt_in" in body
     assert "member@example.com" in body
     assert "news@example.com" in body
+
+
+async def test_enquiry_email_is_normalized_and_unknown_updates_are_missing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="desk@example.com")
+    created = await client.post(
+        "/v1/enquiries",
+        json={
+            "name": "Aoife",
+            "email": "  Aoife@Example.com ",
+            "topic": "experience",
+            "body": "Friday swim?",
+        },
+    )
+    assert created.status_code == 201, created.text
+    enquiry_id = created.json()["data"]["id"]
+
+    listed = await client.get("/v1/admin/enquiries", headers=headers)
+    assert listed.status_code == 200
+    stored = [item for item in listed.json()["data"] if item["id"] == enquiry_id]
+    assert stored[0]["email"] == "aoife@example.com"
+
+    missing = await client.patch(
+        f"/v1/admin/enquiries/{uuid4()}",
+        headers=headers,
+        json={"status": "closed"},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+    assert missing.json()["error"]["message"] == "Enquiry not found"
+
+
+async def test_contact_csv_quotes_commas_and_quotes(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="export@example.com")
+    await add_user(
+        db_session,
+        email="comma@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    user = await db_session.scalar(select(User).where(User.email == "comma@example.com"))
+    assert user is not None
+    user.marketing_opt_in = True
+    user.name = 'Byrne, "Niamh"'
+    user.phone = "01, 555"
+    await db_session.commit()
+
+    exported = await client.get(
+        "/v1/admin/exports/contacts",
+        headers=headers,
+        params={"format": "csv"},
+    )
+    assert exported.status_code == 200
+    assert 'comma@example.com,"Byrne, ""Niamh""","01, 555",user,True' in exported.text

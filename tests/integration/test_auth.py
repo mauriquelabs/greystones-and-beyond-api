@@ -204,3 +204,21 @@ async def test_upsert_admin_replaces_roles(db_session: AsyncSession) -> None:
     )
     assert created.roles == ["admin"]
     assert created.name is None
+
+
+async def test_non_bearer_authorization_is_rejected(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session,
+        email="operator@example.com",
+        password="correct-horse",
+        roles=["operator"],
+    )
+    headers = await login(client, "operator@example.com", "correct-horse")
+    token = headers["Authorization"].removeprefix("Bearer ")
+    response = await client.get("/v1/me", headers={"Authorization": f"Basic {token}"})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+    assert response.json()["error"]["message"] == "Authentication required"

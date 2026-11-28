@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -301,3 +301,149 @@ async def test_registration_email_is_normalized(
         json={"email": "guest@example.com", "name": "Guest"},
     )
     assert duplicate.status_code == 409
+
+
+async def test_updating_kind_to_members_offer_forces_the_badge(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Open Shore", membership_offer=False)
+    assert event["membership_offer"] is False
+
+    updated = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"kind": "members_offer"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["data"]["kind"] == "members_offer"
+    assert updated.json()["data"]["membership_offer"] is True
+
+
+async def test_ticket_capacity_ignores_waitlisted_and_cancelled(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Last Ticket", kind="paid_ticket")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+    assert published.json()["data"]["spots_remaining"] is None
+
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={
+            "event_id": event["id"],
+            "name": "General",
+            "price_cents": 1800,
+            "quantity_total": 1,
+        },
+    )
+    assert ticket.status_code == 201, ticket.text
+    ticket_id = ticket.json()["data"]["id"]
+    assert ticket.json()["data"]["spots_remaining"] == 1
+
+    db_session.add(
+        Registration(
+            event_id=UUID(str(event["id"])),
+            ticket_type_id=UUID(str(ticket_id)),
+            email="wait@example.com",
+            name="Waiting",
+            status="waitlisted",
+            source="admin",
+        )
+    )
+    await db_session.commit()
+
+    still_open = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert still_open.status_code == 200
+    assert still_open.json()["data"]["spots_remaining"] is None
+    assert still_open.json()["data"]["ticket_types"][0]["spots_remaining"] == 1
+
+    same_email = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "wait@example.com",
+            "name": "Waiting",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert same_email.status_code == 409
+    assert same_email.json()["error"]["code"] == "CONFLICT"
+    assert (
+        same_email.json()["error"]["message"]
+        == "An active registration already exists for this email"
+    )
+
+    taken = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "buyer@example.com",
+            "name": "Buyer",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert taken.status_code == 201, taken.text
+    assert taken.json()["data"]["status"] == "pending_payment"
+
+    full = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert full.json()["data"]["spots_remaining"] is None
+    assert full.json()["data"]["ticket_types"][0]["spots_remaining"] == 0
+
+    blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "next@example.com",
+            "name": "Next",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+    assert blocked.json()["error"]["message"] == "Ticket type capacity has been reached"
+
+    registration = await db_session.scalar(
+        select(Registration).where(Registration.email == "buyer@example.com")
+    )
+    assert registration is not None
+    registration.status = "cancelled"
+    await db_session.commit()
+
+    freed = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert freed.json()["data"]["ticket_types"][0]["spots_remaining"] == 1
+
+    again = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "next@example.com",
+            "name": "Next",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert again.status_code == 201, again.text
+
+    shrunk = await client.patch(
+        f"/v1/admin/ticket-types/{ticket_id}",
+        headers=headers,
+        json={"quantity_total": 0},
+    )
+    assert shrunk.status_code == 200, shrunk.text
+    assert shrunk.json()["data"]["spots_remaining"] == 0
+
+    still_blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "later@example.com",
+            "name": "Later",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert still_blocked.status_code == 409
+    assert still_blocked.json()["error"]["message"] == "Ticket type capacity has been reached"

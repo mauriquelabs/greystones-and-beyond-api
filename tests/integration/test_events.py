@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -301,3 +301,36 @@ async def test_registration_email_is_normalized(
         json={"email": "guest@example.com", "name": "Guest"},
     )
     assert duplicate.status_code == 409
+
+
+async def test_the_same_email_can_register_for_two_events(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    first = await _event(client, headers, title="North Swim")
+    second = await _event(client, headers, title="South Swim")
+    for event in (first, second):
+        published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+        assert published.status_code == 200
+
+    for event in (first, second):
+        created = await client.post(
+            f"/v1/events/{event['id']}/registrations",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"email": "guest@example.com", "name": "Guest"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["data"]["email"] == "guest@example.com"
+        assert created.json()["data"]["event_id"] == event["id"]
+        assert created.json()["data"]["status"] == "confirmed"
+
+    rows = list(
+        await db_session.scalars(
+            select(Registration).where(Registration.email == "guest@example.com")
+        )
+    )
+    assert {row.event_id for row in rows} == {
+        UUID(str(first["id"])),
+        UUID(str(second["id"])),
+    }

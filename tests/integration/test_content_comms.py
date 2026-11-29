@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -5,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.conftest import add_user, login
 from wellness_api.modules.communications.models import NewsletterSubscription
 from wellness_api.shared.db import get_engine
+from wellness_api.shared.pagination import encode_cursor
 
 
 async def test_published_content_only_and_article_cursor(
@@ -145,3 +148,51 @@ async def test_newsletter_upsert_and_enquiry(client: AsyncClient, db_session: As
             )
         )
     assert int(after or 0) == int(before or 0) + 1
+
+
+async def test_article_and_enquiry_cursors_reject_bad_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session,
+        email="cursor-ops@example.com",
+        password="operator-password",
+        roles=["operator"],
+    )
+    headers = await login(client, "cursor-ops@example.com", "operator-password")
+
+    articles = await client.get(
+        "/v1/articles",
+        params={"cursor": encode_cursor({"published_at": 1, "id": str(uuid4())})},
+    )
+    assert articles.status_code == 422
+    assert articles.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert articles.json()["error"]["details"] == [{"field": "published_at", "issue": "malformed"}]
+
+    naive = await client.get(
+        "/v1/articles",
+        params={
+            "cursor": encode_cursor({"published_at": "2026-01-01T00:00:00", "id": str(uuid4())})
+        },
+    )
+    assert naive.status_code == 422
+    assert naive.json()["error"]["details"] == [{"field": "published_at", "issue": "malformed"}]
+
+    admin_articles = await client.get(
+        "/v1/admin/articles",
+        headers=headers,
+        params={"cursor": encode_cursor({"created_at": "not-a-date", "id": str(uuid4())})},
+    )
+    assert admin_articles.status_code == 422
+    assert admin_articles.json()["error"]["details"] == [
+        {"field": "created_at", "issue": "malformed"}
+    ]
+
+    enquiries = await client.get(
+        "/v1/admin/enquiries",
+        headers=headers,
+        params={"cursor": encode_cursor({"created_at": None, "id": str(uuid4())})},
+    )
+    assert enquiries.status_code == 422
+    assert enquiries.json()["error"]["details"] == [{"field": "created_at", "issue": "malformed"}]

@@ -177,3 +177,44 @@ async def test_media_article_and_partner_admin_lifecycle(
     ):
         deleted = await client.delete(path_suffix, headers=headers)
         assert deleted.status_code == 204
+
+
+async def test_deleting_article_cover_media_clears_the_cover(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="covers@example.com")
+    media = await client.post(
+        "/v1/admin/media-assets",
+        headers=headers,
+        json={"url": "https://cdn.example/cover.png", "alt": "Cover"},
+    )
+    assert media.status_code == 201, media.text
+    media_id = media.json()["data"]["id"]
+
+    article = await client.post(
+        "/v1/admin/articles",
+        headers=headers,
+        json={
+            "title": "Pier Notes",
+            "excerpt": "Evening.",
+            "body": "Walk south.",
+            "author_name": "Editor",
+            "cover_media_id": media_id,
+        },
+    )
+    assert article.status_code == 201, article.text
+    article_id = article.json()["data"]["id"]
+    assert article.json()["data"]["cover_media_id"] == media_id
+
+    deleted = await client.delete(f"/v1/admin/media-assets/{media_id}", headers=headers)
+    assert deleted.status_code == 204
+
+    # ON DELETE SET NULL runs in the database. Drop the cached cover id so this
+    # read matches the next request.
+    db_session.expire_all()
+    fetched = await client.get(f"/v1/admin/articles/{article_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["title"] == "Pier Notes"
+    assert fetched.json()["data"]["cover_media_id"] is None
+    assert fetched.json()["data"]["cover_image"] is None

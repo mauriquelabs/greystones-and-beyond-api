@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -124,3 +126,95 @@ async def test_category_and_listing_admin_lifecycle(
     assert (
         await client.get(f"/v1/admin/categories/{category_id}", headers=headers)
     ).status_code == 404
+
+
+def _listing_body(**overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "kind": "practitioner",
+        "name": "Shore Guide",
+        "summary": "Walks.",
+        "description": "Boots.",
+        "locality": "Greystones",
+    }
+    body.update(overrides)
+    return body
+
+
+async def test_listing_rejects_unknown_category_and_media_without_saving(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="listing-refs@example.com")
+    category = await client.post(
+        "/v1/admin/categories",
+        headers=headers,
+        json={"name": "Yoga", "kind": "practice"},
+    )
+    assert category.status_code == 201, category.text
+    category_id = category.json()["data"]["id"]
+    media = await client.post(
+        "/v1/admin/media-assets",
+        headers=headers,
+        json={"url": "https://cdn.example/gallery.jpg", "alt": "Gallery"},
+    )
+    assert media.status_code == 201, media.text
+    media_id = media.json()["data"]["id"]
+
+    missing_category = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="Missing Category", category_ids=[str(uuid4())]),
+    )
+    assert missing_category.status_code == 404
+    assert missing_category.json()["error"]["code"] == "NOT_FOUND"
+    assert missing_category.json()["error"]["message"] == "Category not found"
+
+    missing_media = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(
+            name="Missing Gallery",
+            category_ids=[category_id],
+            media_ids=[str(uuid4())],
+        ),
+    )
+    assert missing_media.status_code == 404
+    assert missing_media.json()["error"]["message"] == "Media asset not found"
+
+    listed = await client.get("/v1/admin/listings", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["data"] == []
+
+    created = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(
+            name="Kept Guide",
+            category_ids=[category_id],
+            media_ids=[media_id],
+        ),
+    )
+    assert created.status_code == 201, created.text
+    listing_id = created.json()["data"]["id"]
+
+    bad_category = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"name": "Should Not Stick", "category_ids": [str(uuid4())]},
+    )
+    assert bad_category.status_code == 404
+    assert bad_category.json()["error"]["message"] == "Category not found"
+
+    bad_media = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"name": "Should Not Stick", "media_ids": [str(uuid4())]},
+    )
+    assert bad_media.status_code == 404
+    assert bad_media.json()["error"]["message"] == "Media asset not found"
+
+    fetched = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["name"] == "Kept Guide"
+    assert [item["id"] for item in fetched.json()["data"]["categories"]] == [category_id]
+    assert [item["id"] for item in fetched.json()["data"]["media"]] == [media_id]

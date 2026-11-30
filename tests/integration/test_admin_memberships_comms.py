@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import add_user, operator_headers
+from wellness_api.modules.communications.models import NewsletterSubscription
 from wellness_api.modules.identity.models import User
 
 
@@ -171,3 +172,65 @@ async def test_enquiry_admin_and_contact_export(
     assert "email,name,phone,source,marketing_opt_in" in body
     assert "member@example.com" in body
     assert "news@example.com" in body
+
+
+async def test_contact_export_omits_opt_outs(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="export@example.com")
+    private = await add_user(
+        db_session,
+        email="private@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    private.marketing_opt_in = False
+    private.name = "Private Person"
+    member = await add_user(
+        db_session,
+        email="member@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    member.marketing_opt_in = True
+    member.name = "Member One"
+    await db_session.commit()
+
+    for email in ("left@example.com", "member@example.com", "news@example.com"):
+        subscribed = await client.post("/v1/newsletter", json={"email": email})
+        assert subscribed.status_code == 201, subscribed.text
+
+    left = await db_session.scalar(
+        select(NewsletterSubscription).where(NewsletterSubscription.email == "left@example.com")
+    )
+    member_list = await db_session.scalar(
+        select(NewsletterSubscription).where(NewsletterSubscription.email == "member@example.com")
+    )
+    assert left is not None and member_list is not None
+    left.unsubscribed_at = left.created_at
+    member_list.unsubscribed_at = member_list.created_at
+    await db_session.commit()
+
+    exported = await client.get("/v1/admin/exports/contacts", headers=headers)
+    assert exported.status_code == 200
+    by_email = {item["email"]: item for item in exported.json()["data"]}
+    assert "private@example.com" not in by_email
+    assert "left@example.com" not in by_email
+    assert by_email["member@example.com"]["source"] == "user"
+    assert by_email["member@example.com"]["name"] == "Member One"
+    assert by_email["member@example.com"]["marketing_opt_in"] is True
+    assert by_email["news@example.com"]["source"] == "newsletter"
+    assert by_email["news@example.com"]["marketing_opt_in"] is True
+
+    csv_export = await client.get(
+        "/v1/admin/exports/contacts",
+        headers=headers,
+        params={"format": "csv"},
+    )
+    assert csv_export.status_code == 200
+    csv_body = csv_export.text
+    assert "private@example.com" not in csv_body
+    assert "left@example.com" not in csv_body
+    assert "member@example.com" in csv_body
+    assert "news@example.com" in csv_body

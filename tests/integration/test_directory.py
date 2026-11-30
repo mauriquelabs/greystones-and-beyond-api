@@ -87,3 +87,35 @@ async def test_directory_filters_and_hides_drafts(
 
     categories = await client.get("/v1/categories", params={"kind": "practice"})
     assert [item["slug"] for item in categories.json()["data"]] == ["yoga"]
+
+
+async def test_listing_email_is_normalized(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await add_user(
+        db_session, email="ops@example.com", password="operator-password", roles=["operator"]
+    )
+    headers = await login(client, "ops@example.com", "operator-password")
+    created = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json={
+            "kind": "business",
+            "name": "Harbour Cafe",
+            "summary": "Coffee after a swim.",
+            "description": "Open daily.",
+            "locality": "Greystones",
+            "email": "  Owner@Example.com ",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["email"] == "owner@example.com"
+
+    patched = await client.patch(
+        f"/v1/admin/listings/{created.json()['data']['id']}",
+        headers=headers,
+        json={"email": "  Desk@Example.com "},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["email"] == "desk@example.com"

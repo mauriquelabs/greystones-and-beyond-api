@@ -279,6 +279,43 @@ async def test_idempotency_key_is_global_across_events(committed_client: AsyncCl
     assert sorted(statuses) == [201, 409]
 
 
+async def test_members_offer_registration_is_confirmed(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(
+        client,
+        headers,
+        title="Member Shore",
+        kind="members_offer",
+        capacity=1,
+    )
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    created = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "member@example.com", "name": "Member"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["status"] == "confirmed"
+    assert created.json()["data"]["ticket_type_id"] is None
+
+    listed = await client.get("/v1/events/member-shore")
+    assert listed.status_code == 200
+    assert listed.json()["data"]["spots_remaining"] == 0
+
+    overflow = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "other@example.com", "name": "Other"},
+    )
+    assert overflow.status_code == 409
+    assert overflow.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+
 async def test_registration_email_is_normalized(
     client: AsyncClient,
     db_session: AsyncSession,

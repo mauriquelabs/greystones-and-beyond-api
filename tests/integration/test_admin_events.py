@@ -7,6 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import operator_headers
+from wellness_api.shared.pagination import encode_cursor
 
 
 async def test_venue_and_event_admin_lifecycle(
@@ -216,3 +217,165 @@ async def test_ticket_types_and_registrations_admin(
     assert (
         await client.get(f"/v1/admin/ticket-types/{ticket_id}", headers=headers)
     ).status_code == 404
+
+
+async def test_event_rejects_unknown_venue_cover_and_ticket_event(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="refs@example.com")
+    payload: dict[str, object] = {
+        "title": "Missing Place",
+        "summary": "s",
+        "description": "d",
+        "starts_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+        "kind": "free_rsvp",
+        "membership_offer": False,
+        "venue_id": str(uuid4()),
+    }
+    missing_venue = await client.post("/v1/admin/events", headers=headers, json=payload)
+    assert missing_venue.status_code == 404
+    assert missing_venue.json()["error"]["code"] == "NOT_FOUND"
+    assert missing_venue.json()["error"]["message"] == "Venue not found"
+
+    payload.pop("venue_id")
+    payload["title"] = "Missing Cover"
+    payload["cover_media_id"] = str(uuid4())
+    missing_cover = await client.post("/v1/admin/events", headers=headers, json=payload)
+    assert missing_cover.status_code == 404
+    assert missing_cover.json()["error"]["message"] == "Media asset not found"
+
+    missing_event = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={"event_id": str(uuid4()), "name": "General", "price_cents": 0},
+    )
+    assert missing_event.status_code == 404
+    assert missing_event.json()["error"]["message"] == "Event not found"
+
+
+async def test_republish_keeps_the_original_published_at(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="republish@example.com")
+    created = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            "title": "Harbour Walk",
+            "summary": "Along the cliff.",
+            "description": "Wear boots.",
+            "starts_at": (datetime.now(UTC) + timedelta(days=4)).isoformat(),
+            "kind": "free_rsvp",
+            "membership_offer": False,
+        },
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["data"]["id"]
+
+    first = await client.post(f"/v1/admin/events/{event_id}/publish", headers=headers)
+    assert first.status_code == 200
+    published_at = first.json()["data"]["published_at"]
+    assert published_at is not None
+
+    unpublished = await client.post(f"/v1/admin/events/{event_id}/unpublish", headers=headers)
+    assert unpublished.status_code == 200
+    assert unpublished.json()["data"]["status"] == "draft"
+    assert unpublished.json()["data"]["published_at"] == published_at
+
+    second = await client.post(f"/v1/admin/events/{event_id}/publish", headers=headers)
+    assert second.status_code == 200
+    assert second.json()["data"]["status"] == "published"
+    assert second.json()["data"]["published_at"] == published_at
+
+
+async def test_venues_with_the_same_name_page_by_id(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="venues@example.com")
+    created_ids: list[str] = []
+    for locality in ("North Beach", "South Beach"):
+        created = await client.post(
+            "/v1/admin/venues",
+            headers=headers,
+            json={"name": "Shared Hall", "locality": locality},
+        )
+        assert created.status_code == 201, created.text
+        created_ids.append(created.json()["data"]["id"])
+
+    first = await client.get("/v1/admin/venues", headers=headers, params={"limit": 1})
+    assert first.status_code == 200
+    assert first.json()["meta"]["has_more"] is True
+    second = await client.get(
+        "/v1/admin/venues",
+        headers=headers,
+        params={"limit": 1, "cursor": first.json()["meta"]["next_cursor"]},
+    )
+    assert second.status_code == 200
+    assert second.json()["meta"]["has_more"] is False
+    seen = {first.json()["data"][0]["id"], second.json()["data"][0]["id"]}
+    assert seen == set(created_ids)
+
+    bad = await client.get(
+        "/v1/admin/venues",
+        headers=headers,
+        params={"cursor": encode_cursor({"name": 1, "id": str(uuid4())})},
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bad.json()["error"]["details"] == [{"field": "cursor", "issue": "malformed"}]
+
+
+async def test_clearing_coordinates_and_deleting_a_venue_keeps_the_event(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="place@example.com")
+    venue = await client.post(
+        "/v1/admin/venues",
+        headers=headers,
+        json={
+            "name": "Cove",
+            "locality": "Greystones",
+            "geo_lat": 53.14,
+            "geo_lng": -6.06,
+        },
+    )
+    assert venue.status_code == 201, venue.text
+    venue_id = venue.json()["data"]["id"]
+
+    cleared = await client.patch(
+        f"/v1/admin/venues/{venue_id}",
+        headers=headers,
+        json={"geo_lat": None, "geo_lng": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["name"] == "Cove"
+    assert cleared.json()["data"]["geo_lat"] is None
+    assert cleared.json()["data"]["geo_lng"] is None
+
+    event = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            "title": "Cove Swim",
+            "summary": "Cold.",
+            "description": "Towels.",
+            "starts_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "venue_id": venue_id,
+            "kind": "free_rsvp",
+            "membership_offer": False,
+        },
+    )
+    assert event.status_code == 201, event.text
+    event_id = event.json()["data"]["id"]
+
+    deleted = await client.delete(f"/v1/admin/venues/{venue_id}", headers=headers)
+    assert deleted.status_code == 204
+    kept = await client.get(f"/v1/admin/events/{event_id}", headers=headers)
+    assert kept.status_code == 200
+    assert kept.json()["data"]["title"] == "Cove Swim"
+    assert kept.json()["data"]["venue_id"] is None
+    assert kept.json()["data"]["venue"] is None

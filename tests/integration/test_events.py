@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import add_user, login
 from wellness_api.modules.events.models import Registration
+from wellness_api.shared.db import get_engine
 
 
 async def _operator(client: AsyncClient, db_session: AsyncSession) -> dict[str, str]:
@@ -338,3 +339,185 @@ async def test_registration_email_is_normalized(
         json={"email": "guest@example.com", "name": "Guest"},
     )
     assert duplicate.status_code == 409
+
+
+async def _confirmation_job_count() -> int:
+    engine = get_engine()
+    async with engine.connect() as connection:
+        count = await connection.scalar(
+            text(
+                "SELECT count(*) FROM procrastinate_jobs "
+                "WHERE task_name = 'send_registration_confirmation'"
+            )
+        )
+    return int(count or 0)
+
+
+async def test_members_offer_ticket_is_confirmed_and_limited_separately(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(
+        client,
+        headers,
+        title="Member Ticket Shore",
+        kind="members_offer",
+        capacity=5,
+    )
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={
+            "event_id": event["id"],
+            "name": "Member General",
+            "price_cents": 1500,
+            "quantity_total": 1,
+        },
+    )
+    assert ticket.status_code == 201, ticket.text
+    ticket_id = ticket.json()["data"]["id"]
+
+    async def public_spots() -> tuple[int, int]:
+        listed = await client.get(f"/v1/events/{event['slug']}")
+        assert listed.status_code == 200, listed.text
+        body = listed.json()["data"]
+        tickets = body["ticket_types"]
+        assert len(tickets) == 1
+        return body["spots_remaining"], tickets[0]["spots_remaining"]
+
+    before_jobs = await _confirmation_job_count()
+
+    without_ticket = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "open-member@example.com", "name": "Open"},
+    )
+    assert without_ticket.status_code == 201, without_ticket.text
+    assert without_ticket.json()["data"]["status"] == "confirmed"
+    assert without_ticket.json()["data"]["ticket_type_id"] is None
+    assert await public_spots() == (4, 1)
+
+    key = str(uuid4())
+    ticket_body = {
+        "email": "ticket-member@example.com",
+        "name": "Ticket",
+        "ticket_type_id": ticket_id,
+    }
+    with_ticket = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=ticket_body,
+    )
+    assert with_ticket.status_code == 201, with_ticket.text
+    assert with_ticket.json()["data"]["status"] == "confirmed"
+    assert with_ticket.json()["data"]["ticket_type_id"] == ticket_id
+    assert await public_spots() == (3, 0)
+    assert await _confirmation_job_count() == before_jobs + 2
+
+    replay = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=ticket_body,
+    )
+    assert replay.status_code == 201
+    assert replay.json() == with_ticket.json()
+    assert await _confirmation_job_count() == before_jobs + 2
+
+    sold_out = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "email": "second-ticket@example.com",
+            "name": "Second",
+            "ticket_type_id": ticket_id,
+        },
+    )
+    assert sold_out.status_code == 409
+    assert sold_out.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+    assert await public_spots() == (3, 0)
+    assert await _confirmation_job_count() == before_jobs + 2
+
+    still_open = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "another-open@example.com", "name": "Another"},
+    )
+    assert still_open.status_code == 201, still_open.text
+    assert still_open.json()["data"]["status"] == "confirmed"
+    assert still_open.json()["data"]["ticket_type_id"] is None
+    assert await public_spots() == (2, 0)
+    assert await _confirmation_job_count() == before_jobs + 3
+
+
+async def test_members_offer_badge_stays_until_the_kind_changes(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(
+        client,
+        headers,
+        title="Badge Shore",
+        kind="members_offer",
+        membership_offer=False,
+    )
+    assert event["membership_offer"] is True
+
+    cleared = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"membership_offer": False},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["kind"] == "members_offer"
+    assert cleared.json()["data"]["membership_offer"] is True
+
+    changed = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"kind": "free_rsvp", "membership_offer": False},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["data"]["kind"] == "free_rsvp"
+    assert changed.json()["data"]["membership_offer"] is False
+
+
+async def test_event_update_rejects_an_end_before_the_start(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Window Shore")
+    starts_at = datetime.fromisoformat(str(event["starts_at"]))
+
+    too_early = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={
+            "ends_at": (starts_at - timedelta(hours=1)).isoformat(),
+            "summary": "Should not stick",
+        },
+    )
+    assert too_early.status_code == 422
+    assert too_early.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert too_early.json()["error"]["message"] == "ends_at must be on or after starts_at"
+    assert too_early.json()["error"]["details"] == [
+        {"field": "ends_at", "issue": "before starts_at"}
+    ]
+
+    kept = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert kept.status_code == 200
+    assert kept.json()["data"]["summary"] == "A dawn session on the shore."
+    assert kept.json()["data"]["ends_at"] is None
+
+    same_end = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"ends_at": starts_at.isoformat()},
+    )
+    assert same_end.status_code == 200, same_end.text
+    assert datetime.fromisoformat(same_end.json()["data"]["ends_at"]) == starts_at

@@ -1,0 +1,78 @@
+name: Seed staging soft-launch
+
+on:
+  workflow_dispatch:
+
+jobs:
+  seed-staging:
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://greystones-api-staging.fly.dev
+    concurrency:
+      group: seed-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: greystones-api-staging
+      # Soft-launch frontend origins. Fly cannot read secret values back, so this
+      # replaces CORS_ORIGINS with the known required set (merge intent for soft launch).
+      CORS_ORIGINS: >-
+        https://wellness-hub-alpha-six.vercel.app,https://wellness-hub-hello-2804s-projects.vercel.app,http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+
+      - name: Require FLY_API_TOKEN
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::FLY_API_TOKEN is missing from GitHub secrets (repo or staging environment). Add a Fly deploy token, then re-run."
+            exit 1
+          fi
+
+      - name: Set CORS_ORIGINS for Vercel soft-launch frontends
+        run: flyctl secrets set --app "$APP" "CORS_ORIGINS=${CORS_ORIGINS}"
+
+      - name: Deploy this ref so seed script is on the machine
+        run: flyctl deploy --remote-only --app "$APP"
+
+      - name: Seed published B1–B3 soft-launch catalogue
+        run: |
+          flyctl ssh console --app "$APP" \
+            -C "python scripts/seed_staging_soft_launch.py"
+
+      - name: Smoke public catalogue (must be non-empty)
+        run: |
+          set -euo pipefail
+          BASE="https://greystones-api-staging.fly.dev"
+          curl -fsS "$BASE/v1/health" | tee /tmp/health.json
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          BASE = "https://greystones-api-staging.fly.dev"
+          required = {
+              "/v1/events?limit=5": "events",
+              "/v1/listings?limit=5": "listings",
+              "/v1/articles?limit=5": "articles",
+              "/v1/plans": "plans",
+              "/v1/partners": "partners",
+          }
+          failures = []
+          for path, label in required.items():
+              with urllib.request.urlopen(BASE + path) as resp:
+                  payload = json.load(resp)
+              data = payload.get("data") or []
+              titles = [
+                  item.get("title") or item.get("name") or item.get("slug") or item.get("code")
+                  for item in data
+              ]
+              print(f"{label}: count={len(data)} items={titles}")
+              if not data:
+                  failures.append(label)
+          if failures:
+              print(f"EMPTY catalogue endpoints: {', '.join(failures)}", file=sys.stderr)
+              sys.exit(1)
+          print("catalogue smoke ok")
+          PY

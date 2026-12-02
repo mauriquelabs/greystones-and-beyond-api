@@ -82,6 +82,39 @@ async def test_plan_admin_lifecycle_and_duplicate_code(
     assert (await client.get(f"/v1/admin/plans/{plan_id}", headers=headers)).status_code == 404
 
 
+async def test_republishing_a_plan_keeps_published_at(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="plan-republish@example.com")
+    created = await client.post(
+        "/v1/admin/plans",
+        headers=headers,
+        json={"code": "harbour_pass", "name": "Harbour Pass", "price_cents": 4500},
+    )
+    assert created.status_code == 201, created.text
+    plan_id = created.json()["data"]["id"]
+
+    published = await client.post(f"/v1/admin/plans/{plan_id}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    published_at = published.json()["data"]["published_at"]
+    assert published_at is not None
+
+    unpublished = await client.post(f"/v1/admin/plans/{plan_id}/unpublish", headers=headers)
+    assert unpublished.status_code == 200
+    assert unpublished.json()["data"]["status"] == "draft"
+    assert unpublished.json()["data"]["published_at"] == published_at
+    assert (await client.get("/v1/plans")).json()["data"] == []
+
+    again = await client.post(f"/v1/admin/plans/{plan_id}/publish", headers=headers)
+    assert again.status_code == 200, again.text
+    assert again.json()["data"]["status"] == "published"
+    assert again.json()["data"]["published_at"] == published_at
+    public = await client.get("/v1/plans")
+    assert public.json()["data"][0]["code"] == "harbour_pass"
+    assert public.json()["data"][0]["published_at"] == published_at
+
+
 async def test_enquiry_admin_and_contact_export(
     client: AsyncClient,
     db_session: AsyncSession,

@@ -80,7 +80,12 @@ fly ssh console --app greystones-api-staging \
   -C "python scripts/seed_admin.py --email you@example.com --password '<password>'"
 ```
 
-`scripts/seed_dev_data.py` is for local data only.
+`scripts/seed_dev_data.py` is for local sample data only. To load the events currently listed under Coming Up Next on thewellnesshubireland.com, run the Wix snapshot import. It upserts by Wix event id, so a second run updates the same rows. Deploy this revision first. The command runs the copy of the script baked into the image.
+
+```bash
+fly ssh console --app greystones-api-staging \
+  -C "python scripts/wix/import_site_events.py"
+```
 
 ```bash
 curl https://greystones-api-staging.fly.dev/v1/health
@@ -103,4 +108,4 @@ Coverage uses `greenlet` concurrency so SQLAlchemy's async greenlet hops are cou
 
 `docs/openapi.yaml` is the generated OpenAPI 3.1 contract. Regenerate it with `scripts/export_openapi.py` whenever the API changes.
 
-Wix import scripts belong in `scripts/wix/`. Imported rows keep their source id in `wix_id` so a second import updates the same record.
+Wix import scripts belong in `scripts/wix/`. Imported rows keep their source id in `wix_id` so a second import updates the same record. `scripts/wix/import_site_events.py` is the 7 December 2026 snapshot of the homepage event list. Run it locally with `uv run python scripts/wix/import_site_events.py`.

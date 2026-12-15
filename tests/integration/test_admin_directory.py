@@ -6,7 +6,7 @@ from uuid import uuid4
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.conftest import operator_headers
+from tests.conftest import add_user, operator_headers
 
 
 async def test_category_and_listing_admin_lifecycle(
@@ -347,3 +347,178 @@ async def test_empty_lists_clear_a_listing_and_republish_keeps_published_at(
     assert again.status_code == 200, again.text
     assert again.json()["data"]["published_at"] == published_at
     assert (await client.get("/v1/listings/clearable-guide")).status_code == 200
+
+
+async def test_pending_review_and_archived_listings_are_not_public(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="listing-status@example.com")
+    created = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="Review Studio"),
+    )
+    assert created.status_code == 201, created.text
+    listing_id = created.json()["data"]["id"]
+    published = await client.post(f"/v1/admin/listings/{listing_id}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    published_at = published.json()["data"]["published_at"]
+    assert published_at is not None
+    assert (await client.get("/v1/listings/review-studio")).status_code == 200
+
+    for status in ("archived", "pending_review"):
+        updated = await client.patch(
+            f"/v1/admin/listings/{listing_id}",
+            headers=headers,
+            json={"status": status},
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["data"]["status"] == status
+        assert updated.json()["data"]["published_at"] == published_at
+        assert updated.json()["data"]["name"] == "Review Studio"
+        assert (await client.get("/v1/listings")).json()["data"] == []
+        assert (await client.get("/v1/listings/review-studio")).status_code == 404
+        admin = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+        assert admin.status_code == 200
+        assert admin.json()["data"]["status"] == status
+
+    restored = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"status": "published"},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["data"]["published_at"] == published_at
+    public = await client.get("/v1/listings/review-studio")
+    assert public.status_code == 200
+    assert public.json()["data"]["name"] == "Review Studio"
+
+
+async def test_listing_user_must_exist_and_can_be_cleared(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="listing-user@example.com")
+    member = await add_user(
+        db_session,
+        email="member@example.com",
+        password="member-password",
+        roles=["member"],
+    )
+    member_id = str(member.id)
+    created = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="Member Studio"),
+    )
+    assert created.status_code == 201, created.text
+    listing_id = created.json()["data"]["id"]
+    assert created.json()["data"]["user_id"] is None
+
+    missing = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"user_id": str(uuid4()), "summary": "Should not stick"},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+    assert missing.json()["error"]["message"] == "User not found"
+    fetched = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["user_id"] is None
+    assert fetched.json()["data"]["summary"] == "Walks."
+
+    assigned = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"user_id": member_id},
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["data"]["user_id"] == member_id
+
+    cleared = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"user_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["user_id"] is None
+    assert cleared.json()["data"]["name"] == "Member Studio"
+
+
+async def test_category_and_listing_slugs_stay_unique(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="slug-ops@example.com")
+    yoga = await client.post(
+        "/v1/admin/categories",
+        headers=headers,
+        json={"name": "Yoga", "kind": "practice"},
+    )
+    assert yoga.status_code == 201, yoga.text
+    assert yoga.json()["data"]["slug"] == "yoga"
+
+    decorated = await client.post(
+        "/v1/admin/categories",
+        headers=headers,
+        json={"name": "Other Yoga", "slug": "Yoga!", "kind": "practice"},
+    )
+    assert decorated.status_code == 409
+    assert decorated.json()["error"]["message"] == "Slug 'yoga' is already in use"
+
+    cafe = await client.post(
+        "/v1/admin/categories",
+        headers=headers,
+        json={"name": "Cafe", "kind": "business"},
+    )
+    assert cafe.status_code == 201, cafe.text
+    cafe_id = cafe.json()["data"]["id"]
+    taken = await client.patch(
+        f"/v1/admin/categories/{cafe_id}",
+        headers=headers,
+        json={"slug": "Yoga!!", "name": "Should Stay Cafe"},
+    )
+    assert taken.status_code == 409
+    assert taken.json()["error"]["message"] == "Slug 'yoga' is already in use"
+    kept = await client.patch(
+        f"/v1/admin/categories/{cafe_id}",
+        headers=headers,
+        json={"slug": "Cafe"},
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["data"]["slug"] == "cafe"
+    assert kept.json()["data"]["name"] == "Cafe"
+
+    north = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="North Beach"),
+    )
+    south = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="South Beach"),
+    )
+    assert north.status_code == 201 and south.status_code == 201
+    south_id = south.json()["data"]["id"]
+    conflict = await client.patch(
+        f"/v1/admin/listings/{south_id}",
+        headers=headers,
+        json={"slug": "North Beach!", "summary": "Should not stick"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["message"] == "Slug 'north-beach' is already in use"
+    fetched = await client.get(f"/v1/admin/listings/{south_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["slug"] == "south-beach"
+    assert fetched.json()["data"]["summary"] == "Walks."
+
+    own_slug = await client.patch(
+        f"/v1/admin/listings/{south_id}",
+        headers=headers,
+        json={"slug": "South Beach"},
+    )
+    assert own_slug.status_code == 200, own_slug.text
+    assert own_slug.json()["data"]["slug"] == "south-beach"

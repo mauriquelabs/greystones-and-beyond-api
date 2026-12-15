@@ -1,9 +1,13 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.conftest import add_user, login
+from tests.conftest import add_user, login, operator_headers
 from wellness_api.modules.communications.models import NewsletterSubscription
+from wellness_api.modules.content.models import Article
 from wellness_api.shared.db import get_engine
 
 
@@ -145,3 +149,75 @@ async def test_newsletter_upsert_and_enquiry(client: AsyncClient, db_session: As
             )
         )
     assert int(after or 0) == int(before or 0) + 1
+
+
+async def test_public_articles_page_newest_first_within_a_tag(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="magazine@example.com")
+    created: dict[str, str] = {}
+    for key, title, tags in (
+        ("draft", "Hidden Tide", ["sea"]),
+        ("walk", "Cliff Path", ["walk"]),
+        ("older_a", "June Swim A", ["sea"]),
+        ("older_b", "June Swim B", ["sea"]),
+        ("newer", "July Swim", ["sea"]),
+    ):
+        article = await client.post(
+            "/v1/admin/articles",
+            headers=headers,
+            json={
+                "title": title,
+                "excerpt": title,
+                "body": title,
+                "author_name": "Editor",
+                "tags": tags,
+            },
+        )
+        assert article.status_code == 201, article.text
+        created[key] = article.json()["data"]["id"]
+        if key == "draft":
+            continue
+        published = await client.post(
+            f"/v1/admin/articles/{created[key]}/publish",
+            headers=headers,
+        )
+        assert published.status_code == 200, published.text
+
+    stamps = {
+        "draft": datetime(2026, 8, 1, tzinfo=UTC),
+        "walk": datetime(2026, 8, 1, tzinfo=UTC),
+        "older_a": datetime(2026, 6, 1, tzinfo=UTC),
+        "older_b": datetime(2026, 6, 1, tzinfo=UTC),
+        "newer": datetime(2026, 7, 1, tzinfo=UTC),
+    }
+    for key, article_id in created.items():
+        row = await db_session.get(Article, UUID(article_id))
+        assert row is not None
+        row.published_at = stamps[key]
+    await db_session.commit()
+
+    tied = sorted((UUID(created["older_a"]), UUID(created["older_b"])), reverse=True)
+    expected = [created["newer"], str(tied[0]), str(tied[1])]
+    seen: list[str] = []
+    cursor: str | None = None
+    for _ in range(len(expected)):
+        params: dict[str, str | int] = {"tag": "sea", "limit": 1}
+        if cursor is not None:
+            params["cursor"] = cursor
+        page = await client.get("/v1/articles", params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        assert [item["id"] for item in body["data"]] == [expected[len(seen)]]
+        seen.append(body["data"][0]["id"])
+        if len(seen) < len(expected):
+            assert body["meta"]["has_more"] is True
+            cursor = body["meta"]["next_cursor"]
+            assert isinstance(cursor, str)
+        else:
+            assert body["meta"]["has_more"] is False
+            assert body["meta"]["next_cursor"] is None
+    assert seen == expected
+    assert created["draft"] not in seen
+    assert created["walk"] not in seen

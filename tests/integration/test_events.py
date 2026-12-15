@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import add_user, login
-from wellness_api.modules.events.models import Registration
+from wellness_api.modules.events.models import Event, Registration
 from wellness_api.shared.db import get_engine
 
 
@@ -79,6 +79,63 @@ async def test_drafts_are_hidden_and_slugs_are_stable(
     assert public.json()["data"] == []
     hidden = await client.get("/v1/events/morning-breathwork")
     assert hidden.status_code == 404
+
+
+async def test_zero_capacity_event_rejects_registration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Closed Cove", capacity=0)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    assert published.json()["data"]["spots_remaining"] == 0
+
+    rejected = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+    public = await client.get("/v1/events/closed-cove")
+    assert public.status_code == 200
+    assert public.json()["data"]["spots_remaining"] == 0
+    assert public.json()["data"]["ticket_types"] == []
+
+
+async def test_archived_event_is_hidden_and_rejects_registration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Retired Swim")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    row = await db_session.get(Event, event["id"])
+    assert row is not None
+    row.status = "archived"
+    await db_session.commit()
+
+    assert (await client.get("/v1/events")).json()["data"] == []
+    hidden = await client.get("/v1/events/retired-swim")
+    assert hidden.status_code == 404
+
+    registration = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert registration.status_code == 404
+    assert registration.json()["error"]["code"] == "NOT_FOUND"
+    assert registration.json()["error"]["message"] == "Event not found"
+
+    admin = await client.get(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert admin.status_code == 200
+    assert admin.json()["data"]["status"] == "archived"
+    assert admin.json()["data"]["title"] == "Retired Swim"
 
 
 async def test_members_offer_forces_the_badge(

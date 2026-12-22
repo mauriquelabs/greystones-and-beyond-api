@@ -521,3 +521,162 @@ async def test_event_update_rejects_an_end_before_the_start(
     )
     assert same_end.status_code == 200, same_end.text
     assert datetime.fromisoformat(same_end.json()["data"]["ends_at"]) == starts_at
+
+
+async def test_registration_requires_an_idempotency_key_and_a_published_event(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Keyed Shore")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    missing_key = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert missing_key.status_code == 422
+    assert missing_key.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert missing_key.json()["error"]["details"] == [
+        {"field": "header.Idempotency-Key", "issue": "Field required"}
+    ]
+
+    unknown = await client.post(
+        f"/v1/events/{uuid4()}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "guest@example.com", "name": "Guest"},
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "NOT_FOUND"
+    assert unknown.json()["error"]["message"] == "Event not found"
+
+    listed = await client.get(f"/v1/admin/events/{event['id']}/registrations", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["data"] == []
+    public = await client.get("/v1/events/keyed-shore")
+    assert public.status_code == 200
+    assert public.json()["data"]["spots_remaining"] is None
+
+
+async def test_idempotent_replay_survives_unpublish(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Replay Shore")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    key = str(uuid4())
+    body = {"email": "guest@example.com", "name": "Guest"}
+    first = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert first.status_code == 201, first.text
+
+    unpublished = await client.post(f"/v1/admin/events/{event['id']}/unpublish", headers=headers)
+    assert unpublished.status_code == 200, unpublished.text
+    assert (await client.get("/v1/events/replay-shore")).status_code == 404
+
+    replay = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+
+    fresh = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "other@example.com", "name": "Other"},
+    )
+    assert fresh.status_code == 404
+    assert fresh.json()["error"]["message"] == "Event not found"
+
+    listed = await client.get(f"/v1/admin/events/{event['id']}/registrations", headers=headers)
+    assert listed.status_code == 200
+    assert [item["email"] for item in listed.json()["data"]] == ["guest@example.com"]
+
+
+async def test_shrinking_capacity_below_signups_blocks_further_registration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Shrinking Cove", capacity=2)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    for email in ("one@example.com", "two@example.com"):
+        created = await client.post(
+            f"/v1/events/{event['id']}/registrations",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"email": email, "name": email},
+        )
+        assert created.status_code == 201, created.text
+
+    shrunk = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"capacity": 1},
+    )
+    assert shrunk.status_code == 200, shrunk.text
+    assert shrunk.json()["data"]["capacity"] == 1
+    assert shrunk.json()["data"]["spots_remaining"] == 0
+
+    public = await client.get("/v1/events/shrinking-cove")
+    assert public.status_code == 200
+    assert public.json()["data"]["spots_remaining"] == 0
+
+    overflow = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "three@example.com", "name": "Three"},
+    )
+    assert overflow.status_code == 409
+    assert overflow.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+    listed = await client.get(f"/v1/admin/events/{event['id']}/registrations", headers=headers)
+    assert sorted(item["email"] for item in listed.json()["data"]) == [
+        "one@example.com",
+        "two@example.com",
+    ]
+
+
+async def test_unlimited_ticket_keeps_spots_remaining_null(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Open Ticket Shore", kind="paid_ticket")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={"event_id": event["id"], "name": "Open", "price_cents": 500},
+    )
+    assert ticket.status_code == 201, ticket.text
+    assert ticket.json()["data"]["quantity_total"] is None
+    assert ticket.json()["data"]["spots_remaining"] is None
+    ticket_id = ticket.json()["data"]["id"]
+
+    created = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "buyer@example.com", "name": "Buyer", "ticket_type_id": ticket_id},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["status"] == "pending_payment"
+
+    public = await client.get("/v1/events/open-ticket-shore")
+    assert public.status_code == 200
+    assert public.json()["data"]["spots_remaining"] is None
+    assert public.json()["data"]["ticket_types"][0]["spots_remaining"] is None
+    fetched = await client.get(f"/v1/admin/ticket-types/{ticket_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["spots_remaining"] is None

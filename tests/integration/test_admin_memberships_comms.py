@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from uuid import UUID, uuid4
+
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import add_user, operator_headers
 from wellness_api.modules.identity.models import User
+from wellness_api.modules.memberships.models import Plan
 
 
 async def test_plan_admin_lifecycle_and_duplicate_code(
@@ -113,6 +116,40 @@ async def test_republishing_a_plan_keeps_published_at(
     public = await client.get("/v1/plans")
     assert public.json()["data"][0]["code"] == "harbour_pass"
     assert public.json()["data"][0]["published_at"] == published_at
+
+
+async def test_unknown_and_archived_plans_stay_off_the_public_catalogue(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="plan-archive@example.com")
+    missing = await client.get(f"/v1/admin/plans/{uuid4()}", headers=headers)
+    assert missing.status_code == 404
+    assert missing.json()["error"]["message"] == "Plan not found"
+
+    created = await client.post(
+        "/v1/admin/plans",
+        headers=headers,
+        json={"code": "retired_pass", "name": "Retired Pass", "price_cents": 2500},
+    )
+    assert created.status_code == 201, created.text
+    plan_id = created.json()["data"]["id"]
+    published = await client.post(f"/v1/admin/plans/{plan_id}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    published_at = published.json()["data"]["published_at"]
+    assert (await client.get("/v1/plans")).json()["data"][0]["code"] == "retired_pass"
+
+    row = await db_session.get(Plan, UUID(plan_id))
+    assert row is not None
+    row.status = "archived"
+    await db_session.commit()
+
+    assert (await client.get("/v1/plans")).json()["data"] == []
+    admin = await client.get(f"/v1/admin/plans/{plan_id}", headers=headers)
+    assert admin.status_code == 200
+    assert admin.json()["data"]["status"] == "archived"
+    assert admin.json()["data"]["published_at"] == published_at
+    assert admin.json()["data"]["code"] == "retired_pass"
 
 
 async def test_enquiry_admin_and_contact_export(

@@ -32,6 +32,13 @@ async def test_login_and_me(client: AsyncClient, db_session: AsyncSession) -> No
     assert missing.status_code == 401
     assert missing.json()["error"]["code"] == "UNAUTHORIZED"
 
+    mixed_case = await client.post(
+        "/v1/auth/login",
+        json={"email": "  Operator@Example.com  ", "password": "correct-horse"},
+    )
+    assert mixed_case.status_code == 200, mixed_case.text
+    assert mixed_case.json()["data"]["user"]["email"] == "operator@example.com"
+
 
 async def test_admin_requires_operator(client: AsyncClient, db_session: AsyncSession) -> None:
     anonymous = await client.get("/v1/admin/events")
@@ -48,6 +55,21 @@ async def test_admin_requires_operator(client: AsyncClient, db_session: AsyncSes
     forbidden = await client.get("/v1/admin/events", headers=headers)
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+
+    for email, role in (
+        ("practitioner@example.com", "practitioner"),
+        ("business@example.com", "business"),
+    ):
+        await add_user(
+            db_session,
+            email=email,
+            password="role-password",
+            roles=[role],
+        )
+        role_headers = await login(client, email, "role-password")
+        blocked = await client.get("/v1/admin/events", headers=role_headers)
+        assert blocked.status_code == 403
+        assert blocked.json()["error"]["code"] == "FORBIDDEN"
 
 
 async def test_admin_can_publish_and_create_operator(

@@ -347,3 +347,37 @@ async def test_empty_lists_clear_a_listing_and_republish_keeps_published_at(
     assert again.status_code == 200, again.text
     assert again.json()["data"]["published_at"] == published_at
     assert (await client.get("/v1/listings/clearable-guide")).status_code == 200
+
+
+async def test_listing_cover_can_be_cleared(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="listing-cover-clear@example.com")
+    media = await client.post(
+        "/v1/admin/media-assets",
+        headers=headers,
+        json={"url": "https://cdn.example/listing-clear.jpg", "alt": "Cover"},
+    )
+    assert media.status_code == 201, media.text
+    media_id = media.json()["data"]["id"]
+    created = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="Covered Guide", cover_media_id=media_id),
+    )
+    assert created.status_code == 201, created.text
+    listing_id = created.json()["data"]["id"]
+    assert created.json()["data"]["cover_media_id"] == media_id
+
+    cleared = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"cover_media_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    fetched = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["cover_media_id"] is None
+    assert fetched.json()["data"]["cover_image"] is None
+    assert fetched.json()["data"]["name"] == "Covered Guide"

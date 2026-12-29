@@ -32,6 +32,11 @@ async def test_login_and_me(client: AsyncClient, db_session: AsyncSession) -> No
     assert missing.status_code == 401
     assert missing.json()["error"]["code"] == "UNAUTHORIZED"
 
+    anonymous = await client.get("/v1/me")
+    assert anonymous.status_code == 401
+    assert anonymous.json()["error"]["code"] == "UNAUTHORIZED"
+    assert anonymous.json()["error"]["message"] == "Authentication required"
+
 
 async def test_admin_requires_operator(client: AsyncClient, db_session: AsyncSession) -> None:
     anonymous = await client.get("/v1/admin/events")

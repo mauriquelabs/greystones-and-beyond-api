@@ -77,6 +77,18 @@ async def test_plan_admin_lifecycle_and_duplicate_code(
     assert unpublished.json()["data"]["status"] == "draft"
     assert (await client.get("/v1/plans")).json()["data"] == []
 
+    cleared = await client.patch(
+        f"/v1/admin/plans/{plan_id}",
+        headers=headers,
+        json={"price_cents": 0, "entitlements": []},
+    )
+    assert cleared.status_code == 200, cleared.text
+    fetched_cleared = await client.get(f"/v1/admin/plans/{plan_id}", headers=headers)
+    assert fetched_cleared.status_code == 200
+    assert fetched_cleared.json()["data"]["price_cents"] == 0
+    assert fetched_cleared.json()["data"]["entitlements"] == []
+    assert fetched_cleared.json()["data"]["name"] == "Coast Pass Plus"
+
     deleted = await client.delete(f"/v1/admin/plans/{plan_id}", headers=headers)
     assert deleted.status_code == 204
     assert (await client.get(f"/v1/admin/plans/{plan_id}", headers=headers)).status_code == 404

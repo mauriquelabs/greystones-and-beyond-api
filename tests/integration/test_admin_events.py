@@ -216,3 +216,121 @@ async def test_ticket_types_and_registrations_admin(
     assert (
         await client.get(f"/v1/admin/ticket-types/{ticket_id}", headers=headers)
     ).status_code == 404
+
+
+async def test_unknown_event_venue_and_ticket_ids_are_missing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="missing-events@example.com")
+    missing = str(uuid4())
+
+    venue = await client.post(
+        "/v1/admin/venues",
+        headers=headers,
+        json={"name": "Keep Venue", "locality": "Greystones"},
+    )
+    assert venue.status_code == 201, venue.text
+    venue_id = venue.json()["data"]["id"]
+    assert venue.json()["data"]["geo_lat"] is None
+    assert venue.json()["data"]["geo_lng"] is None
+
+    event = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            "title": "Keep Event",
+            "summary": "Stay.",
+            "description": "Stay.",
+            "starts_at": (datetime.now(UTC) + timedelta(days=4)).isoformat(),
+            "kind": "free_rsvp",
+            "membership_offer": False,
+        },
+    )
+    assert event.status_code == 201, event.text
+    event_id = event.json()["data"]["id"]
+
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={"event_id": event_id, "name": "Keep Ticket", "price_cents": 1200},
+    )
+    assert ticket.status_code == 201, ticket.text
+    ticket_id = ticket.json()["data"]["id"]
+
+    for path, message in (
+        (f"/v1/admin/venues/{missing}", "Venue not found"),
+        (f"/v1/admin/events/{missing}", "Event not found"),
+        (f"/v1/admin/events/{missing}/registrations", "Event not found"),
+        (f"/v1/admin/ticket-types/{missing}", "Ticket type not found"),
+    ):
+        response = await client.get(path, headers=headers)
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+        assert response.json()["error"]["message"] == message
+
+    writes = (
+        ("PATCH", f"/v1/admin/venues/{missing}", {"name": "Nope"}),
+        ("PATCH", f"/v1/admin/events/{missing}", {"summary": "Nope"}),
+        ("PATCH", f"/v1/admin/ticket-types/{missing}", {"name": "Nope"}),
+        ("POST", f"/v1/admin/events/{missing}/publish", None),
+        ("POST", f"/v1/admin/events/{missing}/unpublish", None),
+        ("DELETE", f"/v1/admin/venues/{missing}", None),
+        ("DELETE", f"/v1/admin/events/{missing}", None),
+        ("DELETE", f"/v1/admin/ticket-types/{missing}", None),
+    )
+    for method, path, payload in writes:
+        kwargs: dict[str, object] = {"headers": headers}
+        if payload is not None:
+            kwargs["json"] = payload
+        response = await client.request(method, path, **kwargs)
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+
+    kept_venue = await client.get(f"/v1/admin/venues/{venue_id}", headers=headers)
+    kept_event = await client.get(f"/v1/admin/events/{event_id}", headers=headers)
+    kept_ticket = await client.get(f"/v1/admin/ticket-types/{ticket_id}", headers=headers)
+    assert kept_venue.json()["data"]["name"] == "Keep Venue"
+    assert kept_event.json()["data"]["title"] == "Keep Event"
+    assert kept_event.json()["data"]["status"] == "draft"
+    assert kept_ticket.json()["data"]["name"] == "Keep Ticket"
+
+    admin_events = await client.get("/v1/admin/events", headers=headers)
+    assert admin_events.status_code == 200
+    assert any(item["id"] == event_id for item in admin_events.json()["data"])
+    assert (await client.get("/v1/events")).json()["data"] == []
+
+
+async def test_event_update_requires_a_timezone(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="event-tz@example.com")
+    created = await client.post(
+        "/v1/admin/events",
+        headers=headers,
+        json={
+            "title": "Timezone Shore",
+            "summary": "Keep.",
+            "description": "Keep.",
+            "starts_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+            "kind": "free_rsvp",
+            "membership_offer": False,
+        },
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["data"]["id"]
+    starts_at = created.json()["data"]["starts_at"]
+
+    naive = await client.patch(
+        f"/v1/admin/events/{event_id}",
+        headers=headers,
+        json={"starts_at": "2027-01-02T10:00:00", "summary": "Should not stick"},
+    )
+    assert naive.status_code == 422
+    assert naive.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    kept = await client.get(f"/v1/admin/events/{event_id}", headers=headers)
+    assert kept.status_code == 200
+    assert kept.json()["data"]["summary"] == "Keep."
+    assert kept.json()["data"]["starts_at"] == starts_at

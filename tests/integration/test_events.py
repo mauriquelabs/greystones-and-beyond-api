@@ -521,3 +521,182 @@ async def test_event_update_rejects_an_end_before_the_start(
     )
     assert same_end.status_code == 200, same_end.text
     assert datetime.fromisoformat(same_end.json()["data"]["ends_at"]) == starts_at
+
+
+async def test_zero_quantity_ticket_rejects_registration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Closed Tier", kind="paid_ticket")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    ticket = await client.post(
+        "/v1/admin/ticket-types",
+        headers=headers,
+        json={
+            "event_id": event["id"],
+            "name": "Closed",
+            "price_cents": 1800,
+            "quantity_total": 0,
+        },
+    )
+    assert ticket.status_code == 201, ticket.text
+    assert ticket.json()["data"]["spots_remaining"] == 0
+    ticket_id = ticket.json()["data"]["id"]
+
+    public = await client.get("/v1/events/closed-tier")
+    assert public.status_code == 200
+    assert public.json()["data"]["ticket_types"][0]["spots_remaining"] == 0
+
+    blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "closed@example.com", "name": "Closed", "ticket_type_id": ticket_id},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+    listed = await client.get(f"/v1/admin/events/{event['id']}/registrations", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["data"] == []
+
+
+async def test_raising_capacity_reopens_registration_and_clearing_it_is_unlimited(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Raise Shore", capacity=1)
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    first = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "one@example.com", "name": "One", "source": "app"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["data"]["source"] == "app"
+    assert first.json()["data"]["status"] == "confirmed"
+
+    blocked = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "two@example.com", "name": "Two"},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CAPACITY_EXCEEDED"
+
+    raised = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"capacity": 2},
+    )
+    assert raised.status_code == 200, raised.text
+    assert raised.json()["data"]["spots_remaining"] == 1
+
+    second = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "two@example.com", "name": "Two"},
+    )
+    assert second.status_code == 201, second.text
+
+    unlimited = await client.patch(
+        f"/v1/admin/events/{event['id']}",
+        headers=headers,
+        json={"capacity": None},
+    )
+    assert unlimited.status_code == 200, unlimited.text
+    public = await client.get("/v1/events/raise-shore")
+    assert public.status_code == 200
+    assert public.json()["data"]["capacity"] is None
+    assert public.json()["data"]["spots_remaining"] is None
+
+    third = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "three@example.com", "name": "Three"},
+    )
+    assert third.status_code == 201, third.text
+
+
+async def test_idempotent_replay_survives_event_delete(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await _operator(client, db_session)
+    event = await _event(client, headers, title="Replay Delete")
+    published = await client.post(f"/v1/admin/events/{event['id']}/publish", headers=headers)
+    assert published.status_code == 200
+
+    key = str(uuid4())
+    body = {"email": "replay@example.com", "name": "Replay"}
+    created = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert created.status_code == 201, created.text
+
+    deleted = await client.delete(f"/v1/admin/events/{event['id']}", headers=headers)
+    assert deleted.status_code == 204
+
+    replay = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert replay.status_code == 201
+    assert replay.json() == created.json()
+
+    missing = await client.post(
+        f"/v1/events/{event['id']}/registrations",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"email": "later@example.com", "name": "Later"},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+
+
+async def test_concurrent_duplicate_email_keeps_one_registration(
+    committed_client: AsyncClient,
+) -> None:
+    from wellness_api.modules.identity.service import upsert_operator
+    from wellness_api.shared.db import get_sessionmaker
+
+    async with get_sessionmaker()() as session:
+        await upsert_operator(
+            session,
+            email="dup-email@example.com",
+            password="operator-password",
+            name="Dup",
+        )
+        await session.commit()
+
+    headers = await login(committed_client, "dup-email@example.com", "operator-password")
+    event = await _event(committed_client, headers, title="Same Guest Cove")
+    published = await committed_client.post(
+        f"/v1/admin/events/{event['id']}/publish",
+        headers=headers,
+    )
+    assert published.status_code == 200
+
+    async def register() -> int:
+        response = await committed_client.post(
+            f"/v1/events/{event['id']}/registrations",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"email": "same@example.com", "name": "Same"},
+        )
+        return response.status_code
+
+    statuses = await asyncio.gather(register(), register())
+    assert sorted(statuses) == [201, 409]
+
+    listed = await committed_client.get(
+        f"/v1/admin/events/{event['id']}/registrations",
+        headers=headers,
+    )
+    assert listed.status_code == 200
+    assert [item["email"] for item in listed.json()["data"]] == ["same@example.com"]

@@ -347,3 +347,71 @@ async def test_empty_lists_clear_a_listing_and_republish_keeps_published_at(
     assert again.status_code == 200, again.text
     assert again.json()["data"]["published_at"] == published_at
     assert (await client.get("/v1/listings/clearable-guide")).status_code == 200
+
+
+async def test_unknown_listing_and_category_ids_are_missing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    headers = await operator_headers(client, db_session, email="missing-directory@example.com")
+    missing = str(uuid4())
+
+    category = await client.post(
+        "/v1/admin/categories",
+        headers=headers,
+        json={"name": "Keep Practice", "kind": "practice"},
+    )
+    listing = await client.post(
+        "/v1/admin/listings",
+        headers=headers,
+        json=_listing_body(name="Keep Guide", email="keep@example.com"),
+    )
+    assert category.status_code == 201, category.text
+    assert listing.status_code == 201, listing.text
+    category_id = category.json()["data"]["id"]
+    listing_id = listing.json()["data"]["id"]
+
+    for path, message in (
+        (f"/v1/admin/categories/{missing}", "Category not found"),
+        (f"/v1/admin/listings/{missing}", "Listing not found"),
+    ):
+        response = await client.get(path, headers=headers)
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+        assert response.json()["error"]["message"] == message
+
+    writes = (
+        ("PATCH", f"/v1/admin/categories/{missing}", {"name": "Nope"}),
+        ("PATCH", f"/v1/admin/listings/{missing}", {"summary": "Nope"}),
+        ("POST", f"/v1/admin/listings/{missing}/publish", None),
+        ("POST", f"/v1/admin/listings/{missing}/unpublish", None),
+        ("DELETE", f"/v1/admin/categories/{missing}", None),
+        ("DELETE", f"/v1/admin/listings/{missing}", None),
+    )
+    for method, path, payload in writes:
+        kwargs: dict[str, object] = {"headers": headers}
+        if payload is not None:
+            kwargs["json"] = payload
+        response = await client.request(method, path, **kwargs)
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+
+    kept_category = await client.get(f"/v1/admin/categories/{category_id}", headers=headers)
+    kept_listing = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+    assert kept_category.json()["data"]["name"] == "Keep Practice"
+    assert kept_listing.json()["data"]["name"] == "Keep Guide"
+    assert kept_listing.json()["data"]["email"] == "keep@example.com"
+
+    cleared = await client.patch(
+        f"/v1/admin/listings/{listing_id}",
+        headers=headers,
+        json={"email": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    fetched = await client.get(f"/v1/admin/listings/{listing_id}", headers=headers)
+    assert fetched.json()["data"]["email"] is None
+    assert fetched.json()["data"]["name"] == "Keep Guide"
+
+    admin_listings = await client.get("/v1/admin/listings", headers=headers)
+    assert any(item["id"] == listing_id for item in admin_listings.json()["data"])
+    assert (await client.get("/v1/listings/keep-guide")).status_code == 404

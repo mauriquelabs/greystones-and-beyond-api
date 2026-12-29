@@ -66,6 +66,16 @@ async def test_published_content_only_and_article_cursor(
     )
     assert draft.status_code == 201
 
+    untagged = await client.get("/v1/articles")
+    assert untagged.status_code == 200
+    assert {item["slug"] for item in untagged.json()["data"]} == {
+        "winter-swimming",
+        "cliff-walk",
+    }
+    missing_tag = await client.get("/v1/articles", params={"tag": "missing"})
+    assert missing_tag.status_code == 200
+    assert missing_tag.json()["data"] == []
+
     page = await client.get("/v1/articles", params={"limit": 1, "tag": "sea"})
     assert page.status_code == 200
     body = page.json()
@@ -104,7 +114,7 @@ async def test_published_content_only_and_article_cursor(
 
 
 async def test_newsletter_upsert_and_enquiry(client: AsyncClient, db_session: AsyncSession) -> None:
-    first = await client.post("/v1/newsletter", json={"email": "Reader@Example.com"})
+    first = await client.post("/v1/newsletter", json={"email": "  Reader@Example.com "})
     second = await client.post("/v1/newsletter", json={"email": "reader@example.com"})
     assert first.status_code == 201
     assert second.status_code == 201
